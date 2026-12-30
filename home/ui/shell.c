@@ -6,7 +6,7 @@
 #include "ime.h"
 #include "song.h"
 #define BARH 25
-static struct batt B; static struct song S; static u32 slow;
+static struct batt B; static struct song S; 
 /* ---- status bar ---- */
 static void clock_(char*o){ time_t t=time(0); struct tm m; localtime_r(&t,&m); if(gset(41)) snprintf(o,16,"%02d:%02d",m.tm_hour,m.tm_min); else snprintf(o,16,"%d:%02d %s",m.tm_hour%12?m.tm_hour%12:12,m.tm_min,m.tm_hour<12?"AM":"PM"); ui_after((60-m.tm_sec)*1000+50); }
 static void battery(int x,int y,u32 c){ int pc=B.pc; r_rrect(x,y,24,12,4,ALLC,A(c,0x60)); r_rrect(x+25,y+4,2,4,1,BR|TR,A(c,0x60)); int w=pc<0?0:MAX(pc*24/100,3); u32 f=B.st==1?0xff34c98a:pc>=0&&pc<=15?0xfff0524f:c; r_clip(x,y,w,12,0); r_rrect(x,y,24,12,4,ALLC,f); r_pop(); if(B.st==1) r_icon(IC_BOLT,x+6,y,12,WHITE); }
@@ -54,7 +54,7 @@ static int power_ev(void*u,struct ev*e){ W.t=msnow(); if(e->t==EV_TAP){ if(e->id
 static void power(void){ if(W.on&&!W.go&&ui_now-W.t>10000) power_end(); if(W.on) ui_after(500); if(!spring(&W.s,17)&&!W.on) return; float q=CLAMP(W.s.v,0,1); hit_owner(power_ev,0); r_push(0,0,(int)(255*q)); r_rect(0,0,360,480,W.go?0xff000000:0xd8080a0d); hit(-1,0,0,360,480,0); if(!W.go){ static const u32 c[2]={0xffe0504c,0xff2f7df0}; for(int i=0;i<2;i++){ int x=i?258:102,y=205; r_rrect(x-38,y-38,76,76,38,ALLC,c[i]); if(hot(i+1)) r_rrect(x-38,y-38,76,76,38,ALLC,0x30ffffff); r_icon(i?IC_RESTART:IC_POWER,x-20,y-20,40,WHITE); r_ctext(x-75,150,y+74,18,WHITE,i?T("重启","Restart"):T("关机","Power off")); hit(i+1,x-60,y-60,120,150,0); } r_rrect(156,366,48,48,24,ALLC,WHITE); r_icon(IC_CLOSE,168,378,24,0xff101216); hit(3,110,340,140,100,0); } r_pop(); if(W.go&&++W.at>2){ int g=W.go; pw_go(g==2); W.go=0; } if(W.go) ui_dirty(); }
 int shell_key(int code,int down){ if(!W.on) return 0; if(down!=2) power_end(); return 1; }
 /* ---- all together, above the pages ---- */
-void shell_tick(void){ u32 n=ui_now; song_now(&S); lock_step(); if(n-slow>500||!slow){ slow=n; batt(&B); } }
+void shell_tick(void){ song_now(&S); lock_step(); batt(&B); }
 void shell_draw(void){ ui_dialogs(); lock(); hit_owner(centre_ev,0); centre(); struct page*p=nav_top(); float cv=shell_veil?0:C.s.v; int pic=(LON||(p&&p->c->flags&PF_PIC))&&cv<.5f; if(!(p&&p->c->flags&PF_NOBAR)||LON||cv>.3f) status(pic?WHITE:th->text); volume(); ui_notices(); power(); }
 /* may a page move as a picture: nothing that lives by itself hangs over it. What is only on its way out is dropped then */
 int shell_quiet(void){ return !C.on&&!C.drag&&!W.on&&W.s.v<.01f&&!K.on&&K.s.v<=0&&!dlg_on()&&!ime_height(); }

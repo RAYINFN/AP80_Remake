@@ -2,7 +2,7 @@
 #pragma once
 #include "base.h"
 #include "loop.h"
-#define VERSION "3.1.3"
+#define VERSION "3.2"
 #define SD "/mnt/sd_0"
 void sys_init(void),sys_pass(void); int sys_yield(void);
 int  gset(int id); void sset(int id,int v);                       /* the player's numbered settings */
@@ -18,7 +18,7 @@ int  lineout(void); void lineout_set(int on);
 /* connections */
 enum{ C_NONE,C_DISK,C_DAC,C_DOCK,C_TTY }; int con_usb(void),con_bt(void),con_busy(void); const char*con_title(int k); void con_line(int bt,char*o); int usb_mode(void); void usb_mode_set(int v);
 /* battery */
-struct batt{ int pc,st,mv,ma; }; void batt(struct batt*b); int batt_rows(char v[5][64],const char*l[5]);      /* st 1 charging, 2 in use, 3 not charging, 4 full */
+struct batt{ int pc,st,mv,ma; }; void batt(struct batt*b); int batt_rows(char v[5][64],const char*l[5]); int perf_get(void),perf_busy(void); void perf_set(int on);      /* st 1 charging, 2 in use, 3 not charging, 4 full */
 /* search for music (1) and books (2) in the background */
 int  scan_run(void); void scan_go(int type); extern int scan_gen,sd_gen;                /* scan_gen: counts finished searches */
 /* automatic lock and switching off */

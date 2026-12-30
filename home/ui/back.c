@@ -95,15 +95,27 @@ static int ulun(void){ char b[80]; return (uread(UG "f_mass_storage/lun/file",b,
 static int upid(const char*f){ char b[16]; int p=0; return uread(f,b,16)>0&&sscanf(b,"%d",&p)==1&&p>2?p:0; }
 static void uend(void){ char c[40],m[40]; int p=upid("/tmp/usbdebug.pid"),q=upid("/tmp/usbsh.pid"); if(!p) return; snprintf(c,40,"/proc/%d/cmdline",p); int n=uread(c,m,40); for(int i=0;i<n-1;i++) if(!m[i]) m[i]=' '; if(n<=0||!strstr(m,"usbdebug")) return;
     S2(4037,p,15); if(q) S2(4037,q,1); for(int i=0;i<15&&(S2(4037,p,0)>=0||(q&&S2(4037,q,0)>=0));i++) usleep(50000); k_unlink("/tmp/usbdebug.pid"); k_unlink("/tmp/usbsh.pid"); }
-static void uapply(int v){ char fn[40]; int live=ulive(); uread(UG "functions",fn,40); int ms=!strncmp(fn,"mass_storage",12); if(!strncmp(fn,"acm",3)) uend();
-    CALL(0x468820,void,int)(0); CALL(0x6e89e0,void,void)();
+/* The player's own way to end the USB sound card waits for its threads without a limit; when one of them hangs, every later change of the mode would hang behind it. Here it is
+ * only called when they have ended */
+static int dac_stop(int ms){ volatile int*quit=(int*)0x1193b14,*a=(int*)0x1193b18,*b=(int*)0x118feb0; if(!*a&&!*b) return 1; *quit=1; for(;ms>0&&(*a||*b);ms-=20) usleep(20000); return !*a&&!*b; }
+/* The kernel gives new numbers to the strings of the sound card and of the serial port at every change and never takes one back: after some dozens of changes there are none
+ * left and nothing can be switched on any more. The counter goes back before that; only one function is in use at a time. Everything is checked first. */
+static void ustrings(void){ static volatile u32*m[3]; int f=k_open("/dev/mem",2,0); if(f<0) return; extern void*mmap(void*,unsigned long,int,int,int,long); u32 a=0x59a50c; volatile u32*p=0; for(int i=0;i<3;i++){ char*q=mmap(0,8192,3,1,f,(long)(a&~4095u)); if(q==(char*)-1) break; m[i]=(u32*)q; p=(u32*)(q+(a&4095)); if(i==2){ volatile u8*n=(u8*)p; if(*n>200&&*n<=254) *n=60; break; }
+        u32 v=*p; if(i==1){ u32 en=p[2]&255,d=p[3]; if(en>1||d>3) break; } if(v<0x80600000||v>=0x83fff000||v&3) break; a=v-0x80000000+(i?52:12); } k_close(f); for(int i=0;i<3;i++) if(m[i]){ S2(4091,(u32*)m[i],8192); m[i]=0; } }
+static volatile int uw_want=-1,uw_run,uw_busy,pw_usb=-1;      /* pw_usb: is there power on the USB port (-1: not known) */
+static int ufn(const char*w){ char b[40]; if(uread(UG "enable",b,40)<0) return 1; if(b[0]!='1') return 0; uread(UG "functions",b,40); return !w||!strncmp(b,w,strlen(w)); }
+#define U_KICK 16        /* off and on again: the computer did not see the device */
+static void uapply(int v){ char fn[40]; if(v==U_KICK){ if(ulive()) return; CALL(0x6e7280,void,void)(); usleep(500000); CALL(0x6e7240,void,void)(); return; } int live=ulive(); uread(UG "functions",fn,40); int ms=!strncmp(fn,"mass_storage",12); if(!strncmp(fn,"acm",3)) uend();
+    CALL(0x468820,void,int)(0); if(dac_stop(2500)) CALL(0x6e89e0,void,void)();
     if(ms&&v!=1){ CALL(0x465080,int,void)(); for(int i=0;i<30&&ulun();i++) usleep(50000); }      /* the card goes back to the player before the drive disappears */
     if(live){ CALL(0x6e7280,void,void)(); usleep(300000); for(int i=0;i<34&&ulive();i++) usleep(50000); }      /* the computer has to see that the old device has gone */
-    if(v!=3){ CALL(0x4688c0,int,int)(v); return; }
+    ustrings(); for(int k=0;k<4;k++){ if(k){ CALL(0x6e7280,void,void)(); usleep(200000*k); }
+    if(v!=3){ CALL(0x4688c0,int,int)(v); if(ufn(0)) return; continue; }
     CALL(0x6e7280,void,void)(); CALL(0x464920,void,void)();
-    UW("bDeviceClass","239"); UW("bDeviceSubClass","2"); UW("bDeviceProtocol","1"); UW("idVendor","0525"); UW("idProduct","a4a7"); UW("f_acm/instances","1"); UW("functions","acm"); CALL(0x6e7240,void,void)(); usb_shell(); }
-static volatile int uw_want=-1,uw_run;
-static void*uw_thr(void*x){ for(;;){ int v=__sync_lock_test_and_set(&uw_want,-1); if(v>=0){ uapply(v); continue; } uw_run=0; __sync_synchronize(); if(uw_want<0||!__sync_bool_compare_and_swap(&uw_run,0,1)) return 0; } }
+    UW("bDeviceClass","239"); UW("bDeviceSubClass","2"); UW("bDeviceProtocol","1"); UW("idVendor","0525"); UW("idProduct","a4a7"); UW("f_acm/instances","1"); UW("functions","acm"); CALL(0x6e7240,void,void)(); if(ufn("acm")) break; } if(v==3) usb_shell(); }
+/* with a cable in: has the computer found the device? If not, it is taken off the line for a moment and put back, twice at most */
+static void ucheck(void){ for(int k=0;k<2;k++){ for(int i=0;i<50;i++){ usleep(100000); if(uw_want>=0||pw_usb!=1||ulive()) return; } uapply(U_KICK); } }
+static void*uw_thr(void*x){ for(;;){ int v=__sync_lock_test_and_set(&uw_want,-1); if(v>=0){ uw_busy=1; uapply(v); uw_busy=0; if(v!=U_KICK) ucheck(); continue; } uw_run=0; __sync_synchronize(); if(uw_want<0||!__sync_bool_compare_and_swap(&uw_run,0,1)) return 0; } }
 static int usb_sel(int v){ uw_want=v; __sync_synchronize(); if(!__sync_bool_compare_and_swap(&uw_run,0,1)) return 0; unsigned long th; if(pthread_create(&th,0,uw_thr,0)) uw_thr(0); else pthread_detach(th); return 0; }
 /* cable plugged in: the dock protocol stays off in this mode */
 static void usb_dock(int on){ if(on&&umode()==3) return; CALL(0x468820,void,int)(on); }
@@ -115,7 +127,7 @@ static void bt_on(void){ if(cn.bt) return; c_quiet(); cn.bt=1; CALL(0x4233e0,voi
 /* the player's routine waits up to 5 s for the device file, with the screen standing still: it is only called when the file is there */
 static int dac_wait; static void dac_go(void){ struct kst s; if(!dac_wait||k_lstat((const char*)0x98902c,&s)<0) return; dac_wait=0; CALL(0x465100,int,void)(); }
 static void c_usb(int k){ if(k==cn.usb) return; int o=cn.usb; cn.usb=k;
-    if(o==C_DISK){ CALL(0x465080,int,void)(); ((int*)home_ctx)[83]=0x908a30; } else if(o==C_DAC){ DACF[2]=0; dac_wait=0; CALL(0x4650c0,int,void)(); } else if(o==C_DOCK) CALL(0x468820,void,int)(0);
+    if(o==C_DISK){ CALL(0x465080,int,void)(); ((int*)home_ctx)[83]=0x908a30; } else if(o==C_DAC){ DACF[2]=0; dac_wait=0; if(dac_stop(400)) CALL(0x4650c0,int,void)(); } else if(o==C_DOCK) CALL(0x468820,void,int)(0);
     if(k==C_DISK){ const unsigned short*s=CALL(0x423e40,const unsigned short*,int)(81); if(s&&*s) CALL(0x4503c0,int,void*)(home_ctx); else { CALL(0x42e5c0,void,void)(); CALL(0x44f860,int,void*,const char*)(home_ctx,(const char*)0x928a14); } }
     else if(k==C_DAC){ if(cn.bt) bt_off(1); c_quiet(); CALL(0x4f1c20,void,void*)(home_ctx); DACF[0]=0; DACF[2]=1; dac_wait=1; dac_go(); }
     else if(k==C_DOCK) CALL(0x468820,void,int)(1);
@@ -279,8 +291,9 @@ static int bnum(const char*d,const char*n,int*o){ char p[160],b[32]; int v; snpr
 static int bstr(const char*d,const char*n,char*b,int m){ char p[160]; snprintf(p,160,"%s/%s",d,n); int f=k_open(p,0,0); *b=0; if(f<0) return 0; int r=S3(4003,f,b,m-1); k_close(f); if(r<=0) return 0; b[r]=0; while(r&&(u8)b[r-1]<=32) b[--r]=0; return r>0; }
 /* Four registers of the power chip from r on, straight from it: a number below 0x100 written to axpregs only chooses the address, nothing in the chip is changed.
  * The driver's own "axp_battery" is of no use: its timer is never started on this player, so voltage and level stay at what they are set to at start (4.00 V, 0 %). */
-static int bat_reg(int r,int*v){ static const char P_[]="/sys/class/axppower/axpregs"; char b[128]; int f=k_open(P_,1,0); if(f<0) return 0; int n=snprintf(b,8,"%x\n",r&255); int w=S3(4004,f,b,n); k_close(f); if(w!=n||(f=k_open(P_,0,0))<0) return 0;
+static int bat_reg1(int r,int*v){ static const char P_[]="/sys/class/axppower/axpregs"; char b[128]; int f=k_open(P_,1,0); if(f<0) return 0; int n=snprintf(b,8,"%x\n",r&255); int w=S3(4004,f,b,n); k_close(f); if(w!=n||(f=k_open(P_,0,0))<0) return 0;
     memset(b,0,sizeof b); n=S3(4003,f,b,127); k_close(f); if(n<=0) return 0; const char*c=b; for(int i=0;i<4;i++){ unsigned x,y; if(!(c=strstr(c,"REG["))||sscanf(c,"REG[0x%x]=0x%x",&x,&y)!=2||x!=(unsigned)(r+i)||y>255) return 0; v[i]=y; c+=4; } return 1; }
+static int bat_reg(int r,int*v){ return bat_reg1(r,v)||bat_reg1(r,v); }      /* the address is shared with everybody who asks the chip */
 static void bat_get(struct bat*b){ static const char PD[]="/sys/class/power_supply"; memset(b,0,sizeof *b); b->pc=b->st=b->mv=b->ma=b->tte=b->ttf=-1; b->mah=800; b->imv=b->ima=-1; char*l; int c;
     if(listdir(PD,&l,&c)>=0){ for(int pass=0;pass<2;pass++){ char*n=l; for(int k=c;k-->0;n+=strlen(n+1)+2){ char d[96],s[32]; int v,own=!strcmp(n+1,"battery"); if(n[1]=='.'||strlen(n+1)>60||own==pass) continue;      /* "battery" is the gauge (CW2015), the one the status bar shows: it comes first */
         snprintf(d,96,"%s/%s",PD,n+1); if(!bstr(d,"type",s,32)) continue;
@@ -316,7 +329,7 @@ static void up_scan(char*p,int depth){ char*l; int c; if(depth>20||listdir(p,&l,
 /* cable plugged in / setting 8: the change runs on a thread of its own */
 static void usb_init(void){ static const u32 o[][2]={{0x423588,0x0c000000|0x4688c0>>2},{0x424270,0x0c000000|0x4688c0>>2},{0x4503f8,0x0c000000|0x468820>>2}}; for(u32 i=0;i<3;i++) if(*(u32*)o[i][0]!=o[i][1]) return; if(poke_open(0x504770,32)||poke_open(0x423588,4)||poke_open(0x424270,4)||poke_open(0x4503f8,4)) return;
     poke_jump(0x504770,usb_sel); poke_jump(0x504780,usb_dock); poke_close(0x504770,32); for(int i=0;i<3;i++){ poke(o[i][0],0x0c000000|(i<2?0x504770:0x504780)>>2); poke_close(o[i][0],4); } }
-static void conn_pass(void){ static u32 t; u32 n=msnow(); if(!home_ctx||booting_()||n-t<250) return; t=n; int k=cn.usb*2+cn.bt; if(tc_idle()&&!uw_run) c_usb(c_want()); dac_go(); if(k!=cn.usb*2+cn.bt) ui_dirty(); }
+static void conn_pass(void){ static u32 t; u32 n=msnow(); if(!home_ctx||booting_()||n-t<250) return; t=n; int k=cn.usb*2+cn.bt; if(tc_idle()&&!uw_busy&&uw_want<0) c_usb(c_want()); dac_go(); if(k!=cn.usb*2+cn.bt) ui_dirty(); }
 static void conn_init(void){ static const u32 o[][2]={{0x908f60,0x1003},{0x908f64,0x4503c0},{0x908f68,0x1004},{0x908f6c,0x4504e0},{0x909030,0x126},{0x909034,0x450f00},{0x42b0e0,0x27bdffd8},{0x42b0ec,0x8c4420b8},{0x44f1e0,0x1080002c},{0x44f1ec,0x27bdffc8},{0x472e1c,0x0c000000|0x439a20>>2}}; for(u32 i=0;i<sizeof o/8;i++) if(*(u32*)o[i][0]!=o[i][1]) return;
     if(poke_open(0x908f60,0x100)||poke_open(0x42b0e0,16)||poke_open(0x44f1e0,16)||poke_open(0x472e1c,4)||poke_open(0x504850,16)||poke_open(0x4d1b00,16)) return; *(u32*)0x908f64=(u32)c_in; *(u32*)0x908f6c=(u32)c_out; *(u32*)0x909034=(u32)c_bt; poke_jump(0x42b0e0,c_cmd); poke_close(0x42b0e0,16);
     if(*(u32*)0x4d1b00==0x27bdffc8&&*(u32*)0x4d1b04==0xafb00020&&*(u32*)0x4d1b08==0x24100001&&*(u32*)0x4d1b0c==0xafb20028) poke_jump(0x4d1b00,k_act); poke_close(0x4d1b00,16); poke_jump(0x44f1e0,c_any); poke_close(0x44f1e0,16); poke_jump(0x504850,c_dac); poke_close(0x504850,16); poke(0x472e1c,0x0c000000|0x504850>>2); poke_close(0x472e1c,4); }

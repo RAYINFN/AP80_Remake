@@ -39,9 +39,28 @@ static int vol_last=-1; void vol_set(int v){ v=CLAMP(v,0,vol_max()); if(home_ctx
 int lineout(void){ return gset(45); } void lineout_set(int on){ sset(45,on); CALL(0x464aa0,int,int)(on); }
 /* ---- connections ---- */
 int con_usb(void){ return cn.usb; } int con_bt(void){ return cn.bt; } int con_busy(void){ return audio_busy(); } const char*con_title(int k){ return c_title(k); } void con_line(int bt,char*o){ *o=0; if(bt){ if(cn.bt) bt_line(o); } else if(cn.usb==C_DAC) dac_line(o); }
-int usb_mode(void){ int v=umode(); return v<0||v>3?1:v; } void usb_mode_set(int v){ sset(8,v); }
+int usb_mode(void){ int v=umode(); return v<0||v>3?1:v; } void usb_mode_set(int v){ static const u8 m[4]={C_DAC,C_DISK,C_DOCK,C_TTY}; int same=umode()==v; if(!same) sset(8,v); else if(v>=0&&v<4&&cn.usb!=m[v]) usb_sel(v); }      /* chosen again while it does not work: once more from the start */
 /* ---- battery ---- */
 void batt(struct batt*b){ b->pc=B_.pc; b->st=B_.st; b->mv=B_.mv; b->ma=B_.ma; } static u32 bt_seen; int batt_rows(char v[5][64],const char*l[5]){ bt_seen=msnow()|1; return bat_rows(v,l); }
+/* Every 1.5 s the power chip is asked whether there is power and whether it charges: the symbol follows at once, also with a charger that tells nothing over USB. The same look
+ * finds a cable that the player was not told of, and a computer that did not see the device */
+static void pwr_pass(u32 n){ static u32 t,again,kick; static int sig=-1,up,dn; if(again&&(int)(n-again)>=0){ again=0; bat_take(); ui_dirty(); } if(n-t<1500) return; t=n; int q[4]; if(!bat_reg(0,q)){ pw_usb=-1; return; }
+    int us=q[0]>>5&1,in=us|q[0]>>7,s=in|(q[1]>>5&2); if(s!=sig){ if(sig>=0){ bat_take(); again=(n+2500)|1; ui_dirty(); } if(sig>=0&&us&&!pw_usb) kick=(n+8000)|1; sig=s; } pw_usb=us;
+    if(!home_ctx||booting_()||uw_run){ up=dn=0; return; } char b[24]; uread(UG "state",b,24); int conf=!strncmp(b,"CONFIGURED",10); up=conf&&!cn.plug?up+1:0; dn=!in&&cn.plug&&!conf?dn+1:0; if(up>1){ up=0; c_in((void*)home_ctx); ui_dirty(); } if(dn>1){ dn=0; c_out((void*)home_ctx); ui_dirty(); }
+    if(kick&&(int)(n-kick)>=0){ kick=0; if(us&&!ulive()&&uw_want<0) usb_sel(U_KICK); } }
+/* battery low: a dialog, once for each time it runs down, as soon as somebody can see it */
+static void low_cb(int id,struct dlg*d){ dlg_close(); }
+static int free_(void){ static u32 t0; if(!t0) t0=msnow()|1; struct page*p=nav_top(); return msnow()-t0>12000&&p&&!(p->c->flags&PF_GUIDE)&&s_screen()&&!s_locked()&&!dlg_on()&&!shell_open()&&!shutting&&!booting_(); }
+static void low_pass(void){ static int told; struct dlg*g=dlg_cur(); int bat=B_.pc>=0&&B_.st!=1&&!B_.in; if(!bat||B_.pc>17){ if(told&&(B_.in||B_.pc>17)) told=0; if(g&&g->fn==low_cb) dlg_close(); return; } if(told||B_.pc>15||!free_()) return; told=1; char b[16]; snprintf(b,16,"%d%%",B_.pc); dlg_new(T("电量低","Battery low"),T("请及时充电。","Please charge the player.")); dlg_add(D_BIG,0,b); dlg_btn(1,1,T("知道了","OK")); dlg_show(low_cb); }
+/* ---- performance mode: 1200 MHz at the usual voltage. ap80oc does it; the file says that it is wanted, and is taken away when a start with it did not get through ---- */
+#define PFF "/data/ap80_perf"
+static int pf_want=-1; static u32 pf_t; int perf_busy(void){ return pf_want>=0; } int perf_get(void){ static u32 t; static int v=-1; if(pf_want>=0){ v=-1; return pf_want; } if(v<0||msnow()-t>3000){ struct kst s; t=msnow(); v=k_lstat(PFF,&s)>=0; } return v; }
+void perf_set(int on){ if(pf_want>=0) return; k_unlink("/tmp/perf.res"); pf_want=on; pf_t=msnow(); s_cmd(on?"/usr/bin/ap80oc perf on >/dev/null 2>&1 &":"/usr/bin/ap80oc perf off >/dev/null 2>&1 &"); ui_dirty(); }
+static i64 slept(void){ struct{ long s,n; } a={0,0},b={0,0}; S2(4263,7,&a); S2(4263,1,&b); return (i64)(a.s-b.s)*1000+(a.n-b.n)/1000000; }
+static void pfx_cb(int id,struct dlg*d){ dlg_close(); }
+static void perf_pass(u32 n){ if(pf_want>=0){ char b[60]; if(slurp("/tmp/perf.res",b,60)>0||n-pf_t>20000){ int ok=!strncmp(b,"ok",2),on=pf_want; pf_want=-1; ui_dirty(); toast(!ok?T("设置失败，保持 1008 MHz","Failed, stays at 1008 MHz"):on?T("性能模式已打开","Performance mode is on"):T("性能模式已关闭","Performance mode is off")); } }
+    static u32 t,chk; static i64 sl=-1; if(n-t<1000) return; t=n; i64 s=slept(); if(sl>=0&&s-sl>300&&perf_get()) chk=(n+3000)|1; sl=s; if(chk&&(int)(n-chk)>=0){ chk=0; s_cmd("/usr/bin/ap80oc perf check >/dev/null 2>&1 &"); }      /* the clock is looked at after a sleep */
+    static int bad=-1; if(bad<0){ struct kst k; bad=k_lstat(PFF "_off",&k)>=0; } if(bad&&free_()){ bad=0; k_unlink(PFF "_off"); dlg_new(T("性能模式已关闭","Performance mode is off"),T("上次以 1200 MHz 启动没有完成，已恢复 1008 MHz。","The last start at 1200 MHz did not get through. Back at 1008 MHz.")); dlg_btn(1,1,T("知道了","OK")); dlg_show(pfx_cb); } }
 /* ---- choices ---- */
 int al_get(void){ return al_cur(); } void al_set(int i){ if(i<6) sset(15,al_s[i]); sset(14,i<6); }
 const char*al_name(int i){ static const char*const z[7]={"30 秒","1 分钟","5 分钟","10 分钟","15 分钟","30 分钟","永不"},*const e[7]={"30 s","1 min","5 min","10 min","15 min","30 min","Never"}; return zh?z[i]:e[i]; }
@@ -121,7 +140,7 @@ void sys_init(void){ path_init(); power_init(); ctx_init(); boot_init(); conn_in
 static void trim_pass(void){ static u32 t; static int done; if(!touch_idle()||booting_()||job.run){ t=msnow(); done=0; return; } if(!done&&msnow()-t>4000){ done=1; malloc_trim(0); } }
 int sys_yield(void){ return 0; }
 void dbg(void); void sys_pass(void){ { static int L=-99; int l=gset(5); if(l!=L){ L=l; ui_lang(); s_strs_drop(); ui_dirty(); } } static u32 t; static int first=1; wakefix(); wake_pass(); if(!home_ctx) return; notes_pass(); u32 n=msnow(); if(n-t<120) return; t=n; if(first){ first=0; if(!nav_top()) nav_open(&home_page,0,NAV_NONE); ui_lang(); ui_look(); int i=off_cur(); if(i<5&&gset(12)!=off_m[i]) off_set(i); if(gset(9)) sset(9,0); if(gset(7)!=1) sset(7,1); if(gset(19)) sset(19,0); }
-    dbg(); conn_pass(); scan_pass(); stor_pass(); mm_pass(); trim_pass(); { static int pl=-1; if(pl!=cn.plug){ if(pl>=0&&n-b_t<28500) b_t=n-28500; pl=cn.plug; } } if(!b_n||n-b_t>(bt_seen&&n-bt_seen<1500?3000u:30000u)){ bat_take(); ui_dirty(); } int v=vol_get(); if(v!=vol_last){ if(vol_last>=0) shell_volume(); vol_last=v; } ui_after(1000); }
+    dbg(); conn_pass(); scan_pass(); stor_pass(); mm_pass(); trim_pass(); { static int pl=-1; if(pl!=cn.plug){ if(pl>=0&&n-b_t<28500) b_t=n-28500; pl=cn.plug; } } if(!b_n||n-b_t>(bt_seen&&n-bt_seen<1500?3000u:30000u)){ bat_take(); ui_dirty(); } pwr_pass(n); low_pass(); perf_pass(n); int v=vol_get(); if(v!=vol_last){ if(vol_last>=0) shell_volume(); vol_last=v; } ui_after(1000); }
 #ifdef DBG
 void t_bt(int on){ int e[4]={0,0,on,0}; c_bt((void*)home_ctx,e); }
 #endif
