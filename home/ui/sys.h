@@ -2,7 +2,7 @@
 #pragma once
 #include "base.h"
 #include "loop.h"
-#define VERSION "3.1.2"
+#define VERSION "3.1.3"
 #define SD "/mnt/sd_0"
 void sys_init(void),sys_pass(void); int sys_yield(void);
 int  gset(int id); void sset(int id,int v);                       /* the player's numbered settings */
