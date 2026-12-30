@@ -1,19 +1,18 @@
-# AP80 firmware 3.1.2 (unofficial)
+# Hidizs AP80 Custom firmware
 
 [中文](README.md)
 
-For the Hidizs AP80 (first generation, 480×360 screen), based on the official firmware of 20 January 2021. The interface has been rewritten and the recovery mode replaced. The kernel, boot loader and playback engine are still the official ones.
+For the Hidizs AP80 (first generation, 480×360 screen)
 
 <p align="center"><img src="docs/img/ap80-welcome-en.png" width="300"> <img src="docs/img/ap80-playing.png" width="300"></p>
 
-> The screenshots come from an emulator on a PC. The songs are test files, the battery level is simulated, and the body around the screen is only a sketch.
 
-- [What is different from the official firmware](#what-is-different-from-the-official-firmware)
+- [Improvements](#what-is-different-from-the-official-firmware)
 - [Installation](#installation)
 - [Using the source](#using-the-source)
 - [Notes](#notes)
 
-## What is different from the official firmware
+## Improvements
 
 | | Official | This firmware |
 |:--|:-:|:-:|
@@ -57,7 +56,7 @@ For the Hidizs AP80 (first generation, 480×360 screen), based on the official f
 - Storage page
 - Battery page
 - USB serial console
-- Bluetooth device name
+- Bluetooth Music Control
 - Power off / restart menu
 
 <p align="center"><img src="docs/img/files2.png" width="200"> <img src="docs/img/tasks.png" width="200"> <img src="docs/img/book.png" width="200"></p>
@@ -65,22 +64,22 @@ For the Hidizs AP80 (first generation, 480×360 screen), based on the official f
 ### System
 
 - New recovery mode
-- Updates keep the internal storage
-- Lower memory use
+- Lower memory usage
+
+###Pending Features
+
+- Language Support
+- Desktop widgets
+- Gesture Control
+- Acceleration Sensor
+- Advanced Bluetooth Feature
 
 <p align="center"><img src="docs/img/recovery.png" width="200"></p>
 
-### Removed
-
-- Pedometer
-- Colour themes
-
-
-The interface is available in Chinese and English. With any other language selected, most of it appears in English.
 
 ## Installation
 
-> **Risk:** this is unofficial firmware. A failed update can leave the player unable to start. You do this at your own risk. Charge the battery to at least 50% first.
+> **Risk:** this is unofficial firmware. A failed update can leave the player unable to start. You do this at your own risk. Make sure Plug in the charger or charge the battery to at least 50% first.
 
 The package `update.upt` is not in this repository, because it contains the official firmware and commercial fonts. Build it yourself from the official package as described in [Using the source](#using-the-source); you will find it at `/home/claude/fw/out/update.upt`.
 
@@ -203,8 +202,6 @@ bash run.sh prep,mark "" 330   # EXIT 40 means the update succeeded
 
 ## Notes
 
-- The emulator and virtual machines are faster than the player, so they say nothing about frame rate or touch response. Bluetooth connections, the radio and sound quality can only be tested on a real device.
-- Do not run programs from the firmware directly on your PC. Use the scripts here, which isolate them first.
 - This firmware is not made or supported by Hidizs or HiBy. The official firmware, the PingFang fonts and the third-party libraries belong to their owners. Packages built with them are for your own use; please do not publish them.
 - Our own code is under the [MIT license](LICENSE); third-party code keeps its own license.
 - Third-party code: stb (MIT / public domain), libjpeg-turbo (BSD / IJG), word lists from jieba and pypinyin (MIT), Linux kernel (GPL-2.0).
