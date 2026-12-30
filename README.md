@@ -55,7 +55,7 @@
 - 存储页面
 - 电池页面
 - USB 串口调试
-- 修改蓝牙设备名称
+- 蓝牙音乐控制与信息获取
 - 关机/重启菜单
 
 <p align="center"><img src="docs/img/files2.png" width="200"> <img src="docs/img/tasks.png" width="200"> <img src="docs/img/book.png" width="200"></p>
@@ -63,10 +63,17 @@
 ### 系统
 
 - 新恢复模式
-- 升级时保留内部存储
 - 内存优化
 
 <p align="center"><img src="docs/img/recovery.png" width="200"></p>
+
+###未完成内容
+
+- 更多语言支持
+- 可变桌面组件
+- 手势操作
+- 加速度传感器
+- 蓝牙高级功能
 
 
 ## 安装
