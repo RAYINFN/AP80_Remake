@@ -67,7 +67,7 @@
 
 <p align="center"><img src="docs/img/recovery.png" width="200"></p>
 
-###未完成内容
+### 未完成内容
 
 - 更多语言支持
 - 可变桌面组件
