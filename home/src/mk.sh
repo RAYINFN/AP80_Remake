@@ -1,0 +1,5 @@
+# lcdctl (panel and spinner at the start), libavshim.so (Bluetooth: names of songs, control of the phone), wallconv (pictures) -> fw/new
+cd /home/claude/src || exit 1; G=$(dirname $(mipsel-linux-gnu-gcc -print-file-name=crt1.o)); C=$(dirname $(mipsel-linux-gnu-gcc -print-libgcc-file-name)); N="-march=mips32r2 -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -U_TIME_BITS -U_FILE_OFFSET_BITS"; I="install -o 1001 -g 1001 -m 755"
+mipsel-linux-gnu-gcc -O2 $N -Wall -fno-math-errno -fno-pie -c lcdctl.c -o lcdctl.o && mipsel-linux-gnu-gcc -no-pie -nostdlib -Wl,--gc-sections,--hash-style=sysv,-dynamic-linker,/lib/ld.so.1 -o lcdctl $G/crt1.o $G/crti.o lcdctl.o -Ldl -lc $C/libgcc.a $G/crtn.o && mipsel-linux-gnu-strip lcdctl && $I lcdctl lcd_tune.sh ../fw/new/usr/bin/
+mipsel-linux-gnu-gcc -O2 $N -Wall -fno-builtin -fno-strict-aliasing -fPIC -shared -nostdlib -Wl,--hash-style=sysv,-soname,libavshim.so avshim.c -Ldl -lc $C/libgcc.a -o libavshim.so && mipsel-linux-gnu-strip libavshim.so && $I libavshim.so ../fw/new/usr/lib/
+bash mkwall.sh && $I ../ui/wallconv ../fw/new/usr/bin/

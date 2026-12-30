@@ -1,0 +1,3 @@
+# memory while playing, 64000 KB machine; run first.py before
+from vm import *
+v=start(); v.mem('home'); v.shot('q0'); v.tap(90,140,3); v.tap(300,67,1); v.tap(300,142,14); v.shot('q1'); v.tap(180,215,5); v.mem('playing list'); v.shot('q2'); v.tap(120,440,3); v.shot('q3'); v.mem('playing page'); v.tap(60,450,1.5); v.tap(140,450,1.5); v.shot('q4'); v.tap(300,450,1.5); v.shot('q5'); v.tap(180,20,1); v.drag((180,60),(180,420)); time.sleep(1); v.tap(40,67,2); v.mem('home, playing'); v.tap(270,330,2); v.mem('settings'); v.shot('q6'); time.sleep(5); v.mem('later'); print(v.oom()); print(v.sh('cat /proc/$(pidof hiby_player)/status | grep -E "VmData|Threads|VmSwap"')); v.p.terminate()

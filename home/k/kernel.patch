@@ -1,0 +1,53 @@
+--- c/linux-source-6.8.0/arch/mips/kernel/cpu-probe.c	2026-12-07 22:28:20.000000000 +0800
++++ l/arch/mips/kernel/cpu-probe.c	2026-12-27 12:39:01.075310550 +0800
+@@ -1862,6 +1862,7 @@
+ 	c->fpu_msk31	= FPU_CSR_RSVD | FPU_CSR_ABS2008 | FPU_CSR_NAN2008;
+ 
+ 	c->processor_id = read_c0_prid();
++	if ((c->processor_id & 0xff0000) >= 0xd00000) c->processor_id = 0x00019300;	/* test: XBurst treated as 24Kc */
+ 	switch (c->processor_id & PRID_COMP_MASK) {
+ 	case PRID_COMP_LEGACY:
+ 		cpu_probe_legacy(c, cpu);
+--- c/linux-source-6.8.0/drivers/mtd/nand/raw/nandsim.c	2024-03-11 04:38:09.000000000 +0800
++++ l/drivers/mtd/nand/raw/nandsim.c	2026-12-28 13:39:31.895629963 +0800
+@@ -560,6 +560,7 @@
+ 			err = -ENOMEM;
+ 			goto err_close_filp;
+ 		}
++		bitmap_fill(ns->pages_written, ns->geom.pgnum);	/* image prepared outside */
+ 		ns->file_buf = kmalloc(ns->geom.pgszoob, GFP_KERNEL);
+ 		if (!ns->file_buf) {
+ 			NS_ERR("alloc_device: unable to allocate file buf\n");
+@@ -629,6 +630,7 @@
+ 
+ static char __init *ns_get_partition_name(int i)
+ {
++	{ static const char *ap80_names[] = {"uboot","logo","kernel","recovery","rootfs","data"}; if (parts_num == 6 && i < 6) return kstrdup(ap80_names[i], GFP_KERNEL); }
+ 	return kasprintf(GFP_KERNEL, "NAND simulator partition %d", i);
+ }
+ 
+@@ -1475,6 +1477,8 @@
+ 			if (__test_and_clear_bit(ns->regs.row + i,
+ 						 ns->pages_written)) {
+ 				NS_DBG("erase_sector: freeing page %d\n", ns->regs.row + i);
++				memset(ns->file_buf, 0xFF, ns->geom.pgszoob);
++				ns_write_file(ns, ns->cfile, ns->file_buf, ns->geom.pgszoob, (loff_t)(ns->regs.row + i) * ns->geom.pgszoob);
+ 			}
+ 		return;
+ 	}
+@@ -1663,6 +1667,7 @@
+ 		}
+ 
+ 		num = ns->geom.pgszoob - NS_PAGE_BYTE_SHIFT(ns);
++		num = ns->regs.count;	/* no ECC: the spare area is left out */
+ 		if (num != ns->regs.count) {
+ 			NS_ERR("do_state_action: too few bytes were input (%d instead of %d)\n",
+ 					ns->regs.count, num);
+@@ -2214,6 +2219,7 @@
+ {
+ 	unsigned int eccsteps, eccbytes;
+ 
++	if (!bch) { chip->ecc.engine_type = NAND_ECC_ENGINE_TYPE_NONE; chip->options |= NAND_NO_SUBPAGE_WRITE; return 0; }
+ 	chip->ecc.engine_type = NAND_ECC_ENGINE_TYPE_SOFT;
+ 	chip->ecc.algo = bch ? NAND_ECC_ALGO_BCH : NAND_ECC_ALGO_HAMMING;
+ 

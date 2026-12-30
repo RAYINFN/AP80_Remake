@@ -1,0 +1,2 @@
+# builds the interface, puts it into the system (fw/new) and the emulator.  UX=-DDBG bash go.sh: with commands for tests, UX=-DPROF: with timing. For a release: without
+cd /home/claude/ui && bash mk.sh 2>&1 | grep -E 'error|warning: impl|undefined'; install -o 1001 -g 1001 -m 755 libfbfast.so ../fw/new/usr/lib/libfbfast.so; install -o 1001 -g 1001 -m 755 wallpaper.sh ../fw/new/usr/bin/; bash ../emu/sync.sh

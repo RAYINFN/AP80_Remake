@@ -1,0 +1,3 @@
+# builds the kernel of the machines again: linux-source-6.8.0 of Ubuntu, unpacked to /home/claude/k/l and patched (patch -p1 < ../kernel.patch, config -> .config)
+cd /home/claude/vm || exit 1; mipsel-linux-gnu-gcc -O2 -static -march=mips32r2 -w init.c -o ird/init && mipsel-linux-gnu-gcc -O2 -static -march=mips32r2 -w agent.c -o ird/vm/agent && mipsel-linux-gnu-strip ird/init ird/vm/agent
+cd ../k/l; rm -f usr/initramfs_data.cpio*; export ARCH=mips CROSS_COMPILE=mipsel-linux-gnu-; make -j$(nproc) vmlinux drivers/mtd/nand/raw/nandsim.ko && mipsel-linux-gnu-strip --strip-debug -o ../../vm/ird/nandsim.ko drivers/mtd/nand/raw/nandsim.ko
