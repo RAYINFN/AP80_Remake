@@ -31,9 +31,26 @@ static void kinit(int rate){ int n=rate>=88200?16:32; if(K[0][n/2-1]==1&&TP==n) 
 static double frac; static float hist[TM+4096][2]; static int hn;
 static inline int32_t cl24(float v){ return v>=8388607.f?8388607:v<=-8388608.f?-8388608:f2i(v); }
 /* takes what it needs of n pairs, gives m pairs */
-static int resample(int32_t(*o)[2],int max,int*used,const int32_t(*in)[2],int n){ const int T=TP; int c=n; if(c>4096+TM-hn) c=4096+TM-hn; for(int i=0;i<c;i++){ hist[hn+i][0]=in[i][0]; hist[hn+i][1]=in[i][1]; } hn+=c; *used=c; int m=0,b=0; const double st=ratio; const float dw=(float)((st-1)*PH);
+static int resample(int32_t(*o)[2],int max,int*used,const int32_t(*in)[2],int n){ const int T=TP; int c=n; if(c>4096+TM-hn) c=4096+TM-hn; /* At unity speed keep exactly the same FIR history and group delay.
+     * Only the two edges need float conversion for a later clock correction. */
+    if(ratio==1&&frac==0&&hn==T-1&&c>=T&&c<=max){
+        int delay=T/2;
+        for(int i=0;i<delay;i++){
+            o[i][0]=f2i(hist[hn-delay+i][0]);
+            o[i][1]=f2i(hist[hn-delay+i][1]);
+        }
+        memcpy(o+delay,in,(c-delay)*sizeof *in);
+        for(int i=0;i<hn;i++){
+            hist[i][0]=in[c-hn+i][0];
+            hist[i][1]=in[c-hn+i][1];
+        }
+        *used=c;
+        cp=-1;
+        return c;
+    }
+    for(int i=0;i<c;i++){ hist[hn+i][0]=in[i][0]; hist[hn+i][1]=in[i][1]; } hn+=c; *used=c; int m=0,b=0; const double st=ratio; const float dw=(float)((st-1)*PH);
     while(m<max&&b+T<=hn){ if(frac==0&&st==1){ o[m][0]=f2i(hist[b+T/2-1][0]); o[m++][1]=f2i(hist[b+T/2-1][1]); b++; cp=-1; continue; }
-        double q=frac*PH; int p=(int)q; float w=(float)(q-p); if(p!=cp){ cp=p; const float*k0=K[p],*k1=K[p+1]; for(int i=0;i<T;i++){ float d=k1[i]-k0[i]; cf[i]=k0[i]+w*d; cd[i]=d*dw; } cw=dw; } else if(cw!=dw){ const float*k0=K[p],*k1=K[p+1]; for(int i=0;i<T;i++){ float d=k1[i]-k0[i]; cf[i]=k0[i]+w*d; cd[i]=d*dw; } cw=dw; }
+        double q=frac*PH; int p=(int)q; float w=(float)(q-p); if(p!=cp||cw!=dw){ cp=p; const float*k0=K[p],*k1=K[p+1]; for(int i=0;i<T;i++){ float d=k1[i]-k0[i]; cf[i]=k0[i]+w*d; cd[i]=d*dw; } cw=dw; }
         const float*restrict x=hist[b]; float*restrict f=cf; const float*restrict g=cd; float l0=0,l1=0,r0=0,r1=0; for(int i=0;i<T;i+=4,x+=8){ float a=f[i],e=f[i+1],u=f[i+2],v=f[i+3]; l0+=a*x[0]; r0+=a*x[1]; l1+=e*x[2]; r1+=e*x[3]; l0+=u*x[4]; r0+=u*x[5]; l1+=v*x[6]; r1+=v*x[7]; f[i]=a+g[i]; f[i+1]=e+g[i+1]; f[i+2]=u+g[i+2]; f[i+3]=v+g[i+3]; }
         o[m][0]=cl24(l0+l1); o[m++][1]=cl24(r0+r1); frac+=st; while(frac>=1){ frac-=1; b++; } if(frac<0) frac=0; }
     if(b>hn) b=hn; memmove(hist,hist+b,(hn-b)*8); hn-=b; return m; }
@@ -42,19 +59,45 @@ static volatile int rel; void out_free(void){ rel=1; pthread_mutex_lock(&mu); pt
 static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; struct sched_param sp={.sched_priority=20}; pthread_setschedparam(pthread_self(),SCHED_RR,&sp); int g=-1,rate=0,run=0; double avg=0,tn=0,acc=0,idle=0,integ=0,tgt=.2; int na=0,seenl=0; for(;;){
     pthread_mutex_lock(&mu); if(quit){ pthread_mutex_unlock(&mu); break; }
     if(g!=gen){ g=gen; rate=want; pthread_mutex_unlock(&mu); if(up){ vol(vl+40,vr+40); if(rate&&pset.rate!=rate){ vol(255,255); pcm_close(); up=0; } else { pcm_reset(); vol(vl,vr); } } run=0; hn=0; frac=0; ratio=1; integ=0; avg=0; idle=now(); continue; }
-    int lv=(int)(wp-rp),need=rate/5; if(!rate||lv<(run?1:need)){ if(run&&!pcm_delay()){ run=0; dry++; idle=now(); } struct timespec ts; clock_gettime(CLOCK_REALTIME,&ts); ts.tv_nsec+=rate?5000000:100000000; if(ts.tv_nsec>=1000000000){ ts.tv_sec++; ts.tv_nsec-=1000000000; } if(!rate&&!up) pthread_cond_wait(&cv,&mu); else pthread_cond_timedwait(&cv,&mu,&ts); pthread_mutex_unlock(&mu); if(!run&&up&&(rel||now()-idle>5)){ vol(255,255); pcm_close(); up=0; } continue; }
-    int n=lv<1024?lv:1024; for(int i=0;i<n;i++){ in[i][0]=ring[(rp+i)&(RING-1)][0]; in[i][1]=ring[(rp+i)&(RING-1)][1]; } pthread_mutex_unlock(&mu);
+    int lv=(int)(wp-rp),need=rate/5; if(!rate||lv<(run?1:need)){ if(run&&!pcm_delay()){ run=0; dry++; idle=now(); } struct timespec ts; clock_gettime(CLOCK_REALTIME,&ts); ts.tv_nsec+=run?5000000:100000000; if(ts.tv_nsec>=1000000000){ ts.tv_sec++; ts.tv_nsec-=1000000000; } if(!run&&!up) pthread_cond_wait(&cv,&mu); else pthread_cond_timedwait(&cv,&mu,&ts); pthread_mutex_unlock(&mu); if(!run&&up&&(rel||now()-idle>5)){ vol(255,255); pcm_close(); up=0; } continue; }
+    int n=lv<1024?lv:1024;
+    u64 start=rp;
+    int off=start&(RING-1), first=RING-off;
+    if(first>n) first=n;
+    memcpy(in,ring+off,first*sizeof *in);
+    memcpy(in+first,ring,(n-first)*sizeof *in);
+    pthread_mutex_unlock(&mu);
     if(!up){ int per=rate>48000?2048:1024,r=pcm_open(rate,per); if(r>=0&&(r=ctl_set(PORT,port_))<0) pcm_close(); if(r<0){ static double ts_; if(now()-ts_>5) ts_=now(),say("无法打开声卡：%s\n",r==-EBUSY?"被原播放器占用，请先暂停播放":strerror(-r)); pthread_mutex_lock(&mu); rp=wp; pthread_mutex_unlock(&mu); usleep(200000); continue; } usleep(20000); vol(vl,vr); up=1; say("声卡 %d Hz，24 bit，缓冲 %d 毫秒\n",rate,pset.buf*1000/rate); }
     if(!run){ run=1; pcm_reset(); kinit(rate); cp=-1; hn=0; frac=0; tn=now(); acc=na=seenl=0; avg=integ=0; ratio=1; }
-    int us=0,m=resample(o,1100,&us,(const int32_t(*)[2])in,n); pthread_mutex_lock(&mu); if(gen==g) rp+=us; pthread_mutex_unlock(&mu);
+    int us=0,m=resample(o,1100,&us,(const int32_t(*)[2])in,n); pthread_mutex_lock(&mu); if(gen==g&&rp==start) rp+=us; pthread_mutex_unlock(&mu);
     if(m>0){ int r=pcm_write(o[0],m); if(r<0){ say("写声卡出错：%s\n",strerror(-r)); pcm_close(); up=0; run=0; continue; } if(r) dry++; }
     /* the level: half a second is one value, the speed follows it slowly, 0.05 % at most (nobody hears that) */
     pthread_mutex_lock(&mu); int l2=(int)(wp-rp); pthread_mutex_unlock(&mu); acc+=l2+pcm_delay(); na++; double t=now(); if(t-tn>.5){ double a=acc/na/rate; acc=na=0; tn=t; if(avg==0) avg=a; else avg+=(a-avg)*.15; level=avg; if(seenl<4){ if(++seenl==4) tgt=avg<.15?.15:avg>.3?.3:avg; continue; } double e=avg-tgt; if(fabs(e)<.012&&integ==0) ratio=1; else { integ+=e*.00004; if(integ>.0004) integ=.0004; if(integ<-.0004) integ=-.0004; double r=e*.002+integ; if(r>.0005) r=.0005; if(r<-.0005) r=-.0005; ratio=1+r; } } }
     pcm_close(); return 0; }
 static pthread_t th;
 void out_start(int rate){ if(!have){ have=1; pthread_create(&th,0,out_thr,0); } pthread_mutex_lock(&mu); rel=0; if(want!=rate||rp!=wp){ want=rate; gen++; rp=wp; } pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); }
-int out_level(void){ pthread_mutex_lock(&mu); int l=want?(int)((wp-rp)*1000/want):0; pthread_mutex_unlock(&mu); return l; }      /* ms in the ring */
 void out_stop(void){ pthread_mutex_lock(&mu); want=0; rp=wp; gen++; pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); }
-void out_put(const int32_t*s,int n){ pthread_mutex_lock(&mu); int cap=want*6/10; if(cap>RING-1100) cap=RING-1100; if((int)(wp-rp)+n>cap){ int k=(int)(wp-rp)-want/5; if(k>0) rp+=k; lost++; } for(int i=0;i<n;i++){ ring[(wp+i)&(RING-1)][0]=s[2*i]; ring[(wp+i)&(RING-1)][1]=s[2*i+1]; } wp+=n; pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); }
+/* Return buffered milliseconds under the same lock used for enqueue. */
+int out_put(const int32_t*s,int n){
+    pthread_mutex_lock(&mu);
+    int cap=want*6/10;
+    if(cap>RING-n) cap=RING-n;
+    int before=(int)(wp-rp);
+    if(before+n>cap){
+        int drop=before-want/5;
+        if(drop>0) rp+=drop;
+        lost++;
+    }
+    int off=wp&(RING-1), first=RING-off;
+    if(first>n) first=n;
+    memcpy(ring+off,s,first*sizeof *ring);
+    memcpy(ring,s+2*first,(n-first)*sizeof *ring);
+    wp+=n;
+    int frames=(int)(wp-rp);
+    if(!before||(before<want/5&&frames>=want/5)) pthread_cond_signal(&cv);
+    int ms=want?frames*1000/want:0;
+    pthread_mutex_unlock(&mu);
+    return ms;
+}
 void out_stat(char*b,int z){ snprintf(b,z,"缓冲 %.0f 毫秒  校速 %+.0f ppm  断流 %d  溢出 %d",level*1000,(ratio-1)*1e6,dry,lost); }
 void out_down(void){ if(have){ pthread_mutex_lock(&mu); quit=1; pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); pthread_join(th,0); have=0; } if(svc){ if(pcm_ready()){ vol(255,255); pcm_close(); } } else if(ok_){ ok_=0; vol(255,255); pcm_close(); ctl_set(PORT,5); vol(old[0],old[1]); } }

@@ -1,0 +1,43 @@
+# 初代 Hidizs AP80 固件
+
+| 路径 | 用途 |
+| --- | --- |
+| `official/2.3/update.upt` | 上传的两个分卷解压所得官方原件。包内版本日期为 2021-01-20，供 setup.sh 使用。 |
+| `experimental/audio-scheduling/update.upt` | 以仓库 4.1.2 系统为基础的调度测试版。保留原版内核和 U-Boot，未包含恢复分区。 |
+
+**测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。两个目录的文件同名，不要混放。
+
+## 重建测试版
+
+在项目约定的 Linux 构建机上用官方包和仓库根目录的字体准备系统。确认 `/home/claude` 内是本分支的源码。仅运行 setup.sh 会得到差分包中的旧程序，还需重建并安装以下三个程序。音频库依赖见 `home/bt5/deps.sh`，还需 MIPS C++ 交叉编译器和匹配的 Linux UAPI 头文件。
+
+```bash
+set -e
+cd /home/claude
+bash bt5/deps.sh
+bash ui/mk.sh
+install -o 1001 -g 1001 -m 755 ui/ap80 bt5/apd/apd bt5/apbt/apbt fw/new/usr/bin/
+bash fw/build.sh 1
+```
+
+本次在 Debian 13 的用户目录中使用 GCC 14、musl、仓库指定的 FFmpeg 和 FDK AAC 源码构建。使用交叉工具链的 Linux 头文件作为后备搜索路径。按原脚本的 tar 参数将所有者归一为 1001，校验原始归档后应用差分，打包时用 fakeroot 设置文件属主。构建时间和工具链版本会影响镜像哈希。
+
+## 调度与回归测试
+
+- PCM 输出沿用 SCHED_RR 20。本地解码请求 nice -2，扫描仍为 10。蓝牙接收缓冲低于 110 ms 时请求 nice -10，超过 170 ms 或停止后恢复 0。实际优先级取决于设备权限。
+- 解码环形缓冲区填满后，每释放至少 8192 帧再唤醒解码线程。启动、切歌、跳转和欠载有独立的唤醒条件。FM 调谐和蓝牙封面线程按需运行。
+- 蓝牙同速且相位对齐时直接复制中间帧，保留滤波历史。时钟漂移时继续使用原有 sinc 校正。88.2 kHz 及以上的 PCM 进程间传输每块最多 2048 帧，蓝牙发包仍按编码器帧计时。
+- UI 没有计时任务时等待输入，亮屏最迟 100 ms 检查一次后台状态。按键、触摸和动画仍可提前唤醒。
+
+在独立 Linux 测试环境中进入 `home/bt5`，预先构建音频程序和依赖。播放测试使用 /tmp 下的固定套接字和模拟声卡，运行前退出其他 apd 和 apbt 实例。
+
+```bash
+set -e
+mmcc -static -O2 -ffunction-sections -Wl,--gc-sections t/output.c -o /tmp/test-output -lm -pthread
+qemu-mipsel /tmp/test-output
+mmcc -static -O2 -Wl,--gc-sections t/roundtrip.c apbt/{enc,dec}.o apbt/{l_,e_}*.o fdk/libfdkenc.a -Lff/lib -lavcodec -lswresample -lavutil -lm -lpthread -o /tmp/test-codecs
+qemu-mipsel /tmp/test-codecs
+python3 t/playback.py qemu-mipsel apd/apd
+```
+
+实机验证时请分别在 1 GHz 和 1.2 GHz 下对比本地播放、蓝牙接收和耳机发送。固定曲目、编码和采样率，同时滚动长列表、切换应用并触发扫描。记录断流、丢包、音画响应、各线程 CPU 时间和上下文切换。QEMU 回环不能验证射频、声卡、真实调度延迟或功耗。

@@ -37,5 +37,15 @@ static void keys(void){ struct iev b[16]; for(int i=0;i<nk;i++){ int r; while((r
 void input_flush(void){ struct iev b[32]; for(int i=0;i<nk;i++) while(k_read(kd[i].fd,b,sizeof b)>=16); if(tc.fd>0) while(k_read(tc.fd,b,sizeof b)>=16); tc.down=tc.n=tc.nh=tc.got=0; }
 int input_waiting(void){ struct pfd q[NKEY]; for(int i=0;i<nk;i++) q[i]=(struct pfd){kd[i].fd,1,0}; return nk&&(int)S3(4188,q,nk,0)>0; }
 /* ---- the loop ---- */
-int main(int c,char**v){ scr_init(); boot_begin(); devs_open(); sys_init(); ui_init(); ui_lang(); ui_look(); for(;;){ u32 t0=msnow(); keys(); sys_pass(); lit_pass(); song_pass(); first_pass(); fingers(); int w; if(s_screen()){ ui_frame(); w=tc.on?4:ui_wait(); } else w=250; { int k=key_wait(); if(k>=0&&(w<0||k<w)) w=k; } int left=100-(int)(msnow()-t0); if(s_screen()&&w>left) w=left; if(w<0) w=0;
+int main(int c,char**v){ scr_init(); boot_begin(); devs_open(); sys_init(); ui_init(); ui_lang(); ui_look(); for(;;){ u32 t0=msnow(); keys(); sys_pass(); lit_pass(); song_pass(); first_pass(); fingers();
+        /* A negative UI deadline means no timer. Input still wakes poll immediately. */
+        int w=250;
+        if(s_screen()){
+            ui_frame();
+            int left=100-(int)(msnow()-t0);
+            w=tc.on?4:ui_wait();
+            if(w<0||w>left) w=MAX(0,left);
+        }
+        int k=key_wait();
+        if(k>=0&&k<w) w=k;
         struct pfd q[NKEY+1]; int n=0; for(int i=0;i<nk;i++) q[n++]=(struct pfd){kd[i].fd,1,0}; if(tc.fd>0&&s_screen()) q[n++]=(struct pfd){tc.fd,1,0}; S3(4188,q,n,w); } }

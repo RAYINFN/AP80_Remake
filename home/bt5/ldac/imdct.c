@@ -155,6 +155,7 @@ static void Dct4(Mdct* mdct, float* input, float* output)
 
 /* ---- the transform by a complex FFT of half the length (split radix, FFmpeg) ---- */
 #include <libavutil/tx.h>
+#include <libavutil/mem.h>
 static AVTXContext*fx[2]; static av_tx_fn ff[2]; static AVComplexFloat*tw[2],*wa,*wb;
 int InitFast(void){ float one=1; if(wa) return 0; for(int k=0;k<2;k++){ int n=128<<k; if(av_tx_init(fx+k,ff+k,AV_TX_FLOAT_FFT,0,n/2,&one,0)<0||!(tw[k]=av_malloc(n/2*sizeof(AVComplexFloat)))) return -1; for(int i=0;i<n/2;i++){ double a=-M_PI*(8*i+1)/(8.*n); tw[k][i]=(AVComplexFloat){cos(a),sin(a)}; } } wb=av_malloc(128*sizeof*wb); wa=av_malloc(128*sizeof*wa); return wa&&wb?0:-1; }
 /* bits to numbers of the transform: d[2m]=Re, d[n-1-2m]=-Im of z[m]*t[m]; each of them is used at once for the window and the overlap, at two places that belong together */

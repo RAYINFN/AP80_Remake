@@ -10,7 +10,7 @@ extern int verbose; void say(const char*f,...) __attribute__((format(printf,1,2)
 enum{ C_SBC,C_AAC,C_APTX,C_APTXHD,C_LDAC,C_N }; extern const char*const cname[C_N];
 extern u32 bdec_ts; int bdec_open(int codec,int rate); void bdec_close(void); int bdec(const u8*p,int n,int32_t*o,int max);      /* a packet behind its RTP header -> pairs of samples, 24 bits; <0: damaged */
 /* sound out (out.c) */
-int out_init(int volume,int port); void out_down(void); void out_start(int rate); void out_stop(void); void out_free(void); int out_level(void); void out_put(const int32_t*s,int frames); void out_stat(char*b,int z); void out_vol(int d);
+int out_init(int volume,int port); void out_down(void); void out_start(int rate); void out_stop(void); void out_free(void); int out_put(const int32_t*s,int frames); void out_stat(char*b,int z); void out_vol(int d);
 /* remote control (avrcp.c) */
 void rc_media(const u8*ba); void rc_channel(int f); void rc_gone(void);
 /* pairing and service records (mgmt.c, sdp.c) */
