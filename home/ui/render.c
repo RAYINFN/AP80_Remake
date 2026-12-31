@@ -29,6 +29,9 @@ struct node{ u16 c; u16 next; };
 static struct node*N; static int nn;
 static struct{ u16 head,tail; u32 h; u8 depth; } B[NX*NY];
 static u32 shown[2][NX*NY];                       /* what each buffer holds; 0: unknown */
+/* A movie overwrites the panel directly. Invalidate 135 bytes per buffer
+ * instead of clearing 21600 run hashes on every animation frame. */
+static u8 valid_runs[2][NX*NY];
 static u32 seen[2][SW][SH/8];                     /* check sum of every run of 8 pixels */
 static u32 T[TH][TW] __attribute__((aligned(32)));
 static u32 K[4][TH][TW] __attribute__((aligned(32)));                 /* what lies below open groups */
@@ -74,12 +77,25 @@ static inline u32 hm(u32 h,u32 v){ h=((h>>15|h<<17)^v)*0x9e3779b1u; return h; }
 static u32 chash(const struct cmd*c){ const u32*w=(const u32*)c; u32 h=1; for(unsigned i=0;i<sizeof *c/4;i++) if(i!=offsetof(struct cmd,p)/4||c->t==C_IMAGE) h=hm(h,w[i]); return h^h>>13; }
 /* coverage of the interior: 1 when the tile lies fully inside, away from round corners */
 static int inside(const struct cmd*c,int x0,int y0,int x1,int y1){ if(x0<c->x0||y0<c->y0||x1>c->x1||y1>c->y1) return 0; int r=c->r; if(!r) return 1; if((y0>=c->y+r&&y1<=c->y+c->h-r)||(x0>=c->x+r&&x1<=c->x+c->w-r)) return 1; return 0; }
+/* Only for tiles entirely inside the unclipped, non-rounded interior. */
+static int opaque(const struct cmd *c){
+    if(c->t<=C_RRECT) return (c->c0>>24)==255 && (c->c1>>24)==255;
+    if(c->t!=C_IMAGE || c->a!=255) return 0;
+    const struct image *im=c->p;
+    return im->fmt==IM_RGB || im->fmt==IM_565;
+}
 static void bins(void){ memset(B,0xff,sizeof B); nn=0; for(int i=0;i<NX*NY;i++){ B[i].h=7; B[i].depth=0; }
     for(int i=0;i<nl;i++){ const struct cmd*c=L+i; u32 h=chash(c); int a=c->x0/TW,b=(c->x1-1)/TW,e=c->y0/TH,f=(c->y1-1)/TH; if(c->x1<=c->x0||c->y1<=c->y0) continue;
         for(int ty=e;ty<=f;ty++) for(int tx=a;tx<=b;tx++){ int t=ty*NX+tx; u32 v=h;
             if(c->t==C_GROUP) B[t].depth++; else if(c->t==C_END) B[t].depth--;
-            else if(c->t<=C_RRECT&&c->c0==c->c1&&inside(c,tx*TW,ty*TH,tx*TW+TW,ty*TH+TH)){ v=c->c0*0x85ebca6bu+3; if(c->c0>>24==255&&!B[t].depth){ B[t].head=B[t].tail=0xffff; B[t].h=7; } }
-            else if(c->t==C_IMAGE&&c->a==255&&((const struct image*)c->p)->fmt!=IM_ARGB&&((const struct image*)c->p)->fmt!=IM_A8&&!B[t].depth&&inside(c,tx*TW,ty*TH,tx*TW+TW,ty*TH+TH)){ B[t].head=B[t].tail=0xffff; B[t].h=7; }
+            else if((c->t<=C_RRECT || c->t==C_IMAGE) &&
+                    inside(c,tx*TW,ty*TH,tx*TW+TW,ty*TH+TH)){
+                if(c->t<=C_RRECT && c->c0==c->c1) v=c->c0*0x85ebca6bu+3;
+                if(!B[t].depth && opaque(c)){
+                    B[t].head=B[t].tail=0xffff;
+                    B[t].h=7;
+                }
+            }
             if(nn>=NN) return; N[nn].c=i; N[nn].next=0xffff; if(B[t].tail==0xffff) B[t].head=nn; else N[B[t].tail].next=nn; B[t].tail=nn++; B[t].h=hm(B[t].h,v); } } }
 /* ---- painting one tile ---- */
 static int ox,oy;                                 /* place of the tile */
@@ -121,13 +137,16 @@ static void d_image(const struct cmd*c){ const struct image*im=c->p; int x0=MAX(
 static void d_end(const struct cmd*g,int k){ u32 a=up(g->a); int r=g->r; const u8*m=r?r_corner(r):0; for(int y=0;y<TH;y++){ int Y=y+oy; if(Y<g->y0||Y>=g->y1) continue; int x0=MAX(g->x0,ox),x1=MIN(g->x1,ox+TW); u32*d=T[y]-ox,*b=K[k][y]-ox; const u8*el=m?edge(g,Y,1,m):0,*er=m?edge(g,Y,0,m):0; if(a>=256&&!el&&!er) continue;
         for(int x=x0;x<x1;x++){ u32 v=a; int i=x-g->x; if(el&&i<r) v=v*up(el[i])>>8; i=g->x+g->w-1-x; if(er&&i<r) v=v*up(er[i])>>8; if(v<256) d[x]=mix(b[x],d[x],v); } } }
 static void paint(int t){ ox=t%NX*TW; oy=t/NX*TH; const struct cmd*g[4]; int k=0,over=0; int first=1; for(int i=B[t].head;i!=0xffff;i=N[i].next){ const struct cmd*c=L+N[i].c;
-        if(first){ first=0; if(!(c->t<=C_RRECT&&c->c0>>24==255&&c->c0==c->c1&&inside(c,ox,oy,ox+TW,oy+TH))) memset(T,0,sizeof T); }
+        if(first){ first=0; if(!(opaque(c)&&inside(c,ox,oy,ox+TW,oy+TH))) memset(T,0,sizeof T); }
         PTY switch(c->t){ case C_RECT: case C_RRECT: d_shape(c); break; case C_RING: d_ring(c); break; case C_IMAGE: d_image(c); break; case C_MASK: d_mask(c); break; case C_SHADOW: d_shadow(c); break;
             case C_GROUP: if(k<4){ memcpy(K[k],T,sizeof T); g[k++]=c; } else over++; break; case C_END: if(over) over--; else if(k) k--,d_end(g[k],k); break; } PTZ } if(first) memset(T,0,sizeof T); }
 /* to the panel: it is mounted turned by 90 degrees, a line of its memory is a column of the picture, the right-most first */
-static void send(u32*fb,int b){ for(int x=0;x<TW;x++){ int col=SW-1-ox-x; volatile u32*d=(volatile u32*)fb+(long)SH*col+oy; u32*H=seen[b][col]+(oy>>3); for(int y=0;y<TH;y+=8,d+=8,H++){ u32 a=T[y][x],c=T[y+1][x],e=T[y+2][x],f=T[y+3][x],g=T[y+4][x],i=T[y+5][x],j=T[y+6][x],l=T[y+7][x],v=hm(hm(hm(hm(hm(hm(hm(hm(1,a),c),e),f),g),i),j),l); v+=!v; if(*H==v) continue; *H=v; PN2 if(scr_q) LINE_(d);
+static void send(u32*fb,int b,int t){
+    int valid=valid_runs[b][t];
+    valid_runs[b][t]=1;
+     for(int x=0;x<TW;x++){ int col=SW-1-ox-x; volatile u32*d=(volatile u32*)fb+(long)SH*col+oy; u32*H=seen[b][col]+(oy>>3); for(int y=0;y<TH;y+=8,d+=8,H++){ u32 a=T[y][x],c=T[y+1][x],e=T[y+2][x],f=T[y+3][x],g=T[y+4][x],i=T[y+5][x],j=T[y+6][x],l=T[y+7][x],v=hm(hm(hm(hm(hm(hm(hm(hm(1,a),c),e),f),g),i),j),l); v+=!v; if(valid && *H==v) continue; *H=v; PN2 if(scr_q) LINE_(d);
             const u32 o=0xff000000; d[0]=a|o; d[1]=c|o; d[2]=e|o; d[3]=f|o; d[4]=g|o; d[5]=i|o; d[6]=j|o; d[7]=l|o; } } }
-void r_forget(void){ memset(shown,0,sizeof shown); memset(seen,0,sizeof seen); }
+void r_forget(void){ memset(shown,0,sizeof shown); memset(valid_runs,0,sizeof valid_runs); }
 #ifdef PROF
 void r_prof(void){ if(!pn[0]) return; dprintf(2,"PROF frames %u: draw %u bins %u paint %u send %u flip %u us; tiles %u runs %u cmds %u\n",pn[0],p_last/pn[0],pt[0]/pn[0],pt[1]/pn[0],pt[2]/pn[0],pt[3]/pn[0],pn[1]/pn[0],pn[2]/pn[0],pn[3]/pn[0]); for(int i=0;i<10;i++) if(pyn[i]) dprintf(2,"PROF   type %d: %u us %u\n",i,py[i]/pn[0],pyn[i]/pn[0]); memset(py,0,sizeof py); memset(pyn,0,sizeof pyn); p_last=0; memset(pt,0,sizeof pt); memset(pn,0,sizeof pn); }
 u32 r_t0; 
@@ -140,7 +159,7 @@ int r_end(void){ while(gd) r_pop();
  p_last+=usnow()-r_t0; pn[0]++; pn[3]+=nl; if(pn[0]>=150) r_prof();
 #endif
  PT(0,bins()) int f=scr_front(),same=f>=0; for(int t=0;t<NX*NY;t++) if(!B[t].h) B[t].h=1; if(same) for(int t=0;t<NX*NY&&same;t++) same=shown[f][t]==B[t].h; r_drawn=0; if(same) return 0;
-    int b; u32*fb; if(!scr_begin(&b,&fb)) return 0; { int n=0; for(int t=0;t<NX*NY;t++) n+=shown[b][t]!=B[t].h; if(n>=32) fb=scr_quick(b,fb); } for(int t=0;t<NX*NY;t++) if(shown[b][t]!=B[t].h){ PT(1,paint(t)) PT(2,send(fb,b)) shown[b][t]=B[t].h; r_drawn++; }
+    int b; u32*fb; if(!scr_begin(&b,&fb)) return 0; { int n=0; for(int t=0;t<NX*NY;t++) n+=shown[b][t]!=B[t].h; if(n>=32) fb=scr_quick(b,fb); } for(int t=0;t<NX*NY;t++) if(shown[b][t]!=B[t].h){ PT(1,paint(t)) PT(2,send(fb,b,t)) shown[b][t]=B[t].h; r_drawn++; }
 #ifdef PROF
  pn[1]+=r_drawn;
 #endif
@@ -153,4 +172,4 @@ void r_strips(void(*draw)(void),u32 bg,u32*o){ r_begin(); r_rect(0,0,SW,SH,bg); 
 void r_known_mid(int b,const struct pic*q,int low){ r_known(b,q); for(int i=0;i<NX;i++){ shown[b&1][i]=0; for(int k=1;k<=low;k++) shown[b&1][NX*(NY-k)+i]=0; } }      /* except for the first row and the "low" last ones */
 void r_picfree(struct pic*q){ if(q){ free(q->base); free(q); } }
 int r_holds(int b,const struct pic*q){ return !memcmp(shown[b&1],q->h,sizeof q->h); }
-void r_known(int b,const struct pic*q){ if(q) memcpy(shown[b&1],q->h,sizeof q->h); else memset(shown[b&1],0,sizeof shown[0]); memset(seen[b&1],0,sizeof seen[0]); }
+void r_known(int b,const struct pic*q){ if(q) memcpy(shown[b&1],q->h,sizeof q->h); else memset(shown[b&1],0,sizeof shown[0]); memset(valid_runs[b&1],0,sizeof valid_runs[0]); }

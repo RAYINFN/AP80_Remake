@@ -1,8 +1,8 @@
-# AP80 独立根文件系统 Phase 7
+# AP80 独立根文件系统 Phase 8
 
-仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase7 识别。
+仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase8 识别。
 
-**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 6](../../firmware/experimental/rootfs-phase6/)，[旧版记录](history.md)保留了先前的测试条件。
+**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 7](../../firmware/experimental/rootfs-phase7/)，[旧版记录](history.md)保留了先前的测试条件。
 
 ## 组成和边界
 
@@ -30,6 +30,25 @@ bash home/rootfs/test-failed-mount.sh /tmp/ap80-build /tmp/ap80-fault
 AP80_BT_DEPS 指向包含 ff、fdk、src 的目录。使用独立安装的交叉工具链时，AP80_SYSROOT 指向其含 usr/mipsel-linux-gnu 的根目录。SEVENZIP 和 FAKEROOT 可指定主机程序。JOBS 控制 BusyBox 并发编译数。镜像 UUID 和打包时间会影响最终哈希。
 
 pack.sh 用 fakeroot 记录 0:0 属主，生成 UBIFS 后重新提取整个 UPT，检查内核、U-Boot、分区校验值、文件内容、权限、属主及链接。test-failed-mount.sh 在独立副本中将 /data 挂载点替换为普通文件，只生成模拟器故障镜像，禁止用于升级。
+
+## Phase 8 动画和屏幕绘制
+
+- 缩放转场根据最终整数坐标、尺寸、圆角、亮度和混合比例复用相同画面。后台卡片也比较混合模式。只有成功取得缓冲区才记录状态。无位移的全屏淡化可以连续混合整幅图。
+- 转场直接写入屏幕后，每个缓冲区只需清除 135 字节的图块有效标记。原来每次清除 86,400 字节的校验表。下次绘制失效图块时强制写入全部像素并重建校验值。
+- 不透明壁纸和渐变完整覆盖图块时跳过清零。组外被完全遮挡的底层命令可跳过。半透明、圆角边缘及裁剪区域保留底图。
+- 延续上一版播放保护，无新增线程。解包比对仅 UI、版本号和阶段标记变化。[校验值](../../firmware/experimental/rootfs-phase8/SHA256SUMS)
+
+在 home 下运行测试，将 BUILD 指向 system.sh 的构建目录。两项测试可追加 dump 参数将原始帧输出到标准输出。
+
+```sh
+flags="-static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections"
+mmcc $flags ui/t/tiles.c "$BUILD/ui/on/render.o" -lm -o /tmp/ap80-tiles
+mmcc $flags ui/t/transitions.c "$BUILD/ui/on/ui.o" "$BUILD/ui/on/render.o" -lm -o /tmp/ap80-transitions
+qemu-mipsel /tmp/ap80-tiles
+qemu-mipsel /tmp/ap80-transitions
+```
+
+MIPS QEMU 对比 Phase 7 和 Phase 8 的 48 帧图块场景和 243 帧转场，输出逐字节一致。缩放测试的前 40 步均匀取样，后 41 步密集覆盖末尾 1% 的进度。该序列的绘制次数从 81 降至 46，不能换算为真机帧率提升。实机复测按下文 Phase 6 的方法固定频率与播放方式，分别记录连续桌面滑动、反复开关应用、切换后台卡片的结果。
 
 ## Phase 7 播放保护
 
