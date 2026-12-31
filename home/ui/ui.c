@@ -57,10 +57,10 @@ static int app_of(const struct pclass*c){ static const struct{ const char*n; int
 static struct page*root_(struct page*p){ while(p->below&&p->below->c!=&home_page) p=p->below; return p; } struct page*nav_base(void){ struct page*p=top_; while(p&&p->below) p=p->below; return p; }
 static void free_all(struct page*p){ while(p){ struct page*q=p->below; free_page(p); p=q; } }
 void task_kill(int i){ if(i<0||i>=nbg) return; if(tr.p&&tr.keep) tr_end(); struct bgtask t=BG[i]; memmove(BG+i,BG+i+1,(--nbg-i)*sizeof*BG); free_all(t.top); free((void*)t.im.px); ui_dirty(); }
-int task_trim(void){ for(int i=nbg-1;i>=0;i--) if(!(BG[i].app==1&&radio_on())){ task_kill(i); return 1; } return 0; }
 /* a small picture out of the large one, which lies there turned */
 static void card_of(struct bgtask*t,const struct pic*p){ if(!t||!p||t->im.px) return; u16*o=malloc(CARDW*CARDH*2); if(!o) return; for(int x=0;x<CARDW;x++){ int X=x*360/CARDW; const u32*a=p->px+480L*(359-X),*b=a-480; if(X>358) b=a; for(int y=0;y<CARDH;y++){ int Y=y*480/CARDH; u32 g=((a[Y]&0xfefefe)>>1)+((b[Y+1]&0xfefefe)>>1),h=((a[Y+1]&0xfefefe)>>1)+((b[Y]&0xfefefe)>>1); g=((g&0xfefefe)>>1)+((h&0xfefefe)>>1); o[y*CARDW+x]=(g>>8&0xf800)|(g>>5&0x7e0)|(g>>3&0x1f); } } t->im=(struct image){o,CARDW,CARDH,CARDW,r_gen(),IM_565}; }
-static struct bgtask*bg_put(int app,struct page*top){ int i=task_find(app); if(i>=0) task_kill(i); if(nbg==NT) task_kill(NT-1); memmove(BG+1,BG,nbg++*sizeof*BG); memset(BG,0,sizeof*BG); BG->app=app; BG->top=top; return BG; }
+static struct bgtask*bg_put(int app,struct page*top){ int i=task_find(app); if(i>=0) task_kill(i); if(nbg==NT) task_trim(); /* eight distinct slots, at most music and radio protected */
+     memmove(BG+1,BG,nbg++*sizeof*BG); memset(BG,0,sizeof*BG); BG->app=app; BG->top=top; return BG; }
 /* the program in front goes to the background; the home screen is the page then */
 static struct bgtask*to_bg(void){ struct page*t=top_,*r=root_(t),*h=r->below; struct bgtask*b=bg_put(app_of(r->c),t); r->below=0; top_=h; book_keep(); return b; }
 static void film(void){ struct page*p=tr.p; static const signed char k[]={MV_PUSH,MV_ZOOM,MV_SHEET,-1,-1}; int m=p->c->flags&PF_GUIDE&&tr.nav==NAV_FADE?MV_MELT:k[tr.nav]; tr.mv=-1; if(!tr.b||m<0||!shell_quiet()) return; pA=tr.b; pB=p; chrome_=m!=MV_MELT&&!(p->c->flags&PF_GUIDE); mv_fixed(chrome_?shotC:0); if(mv_start(m,shotA,shotB,tr.from)){ tr.mv=1; if(tr.keep) card_of(BG,mv_pic(1)); } shell_hide(); last=usnow()-12000; }

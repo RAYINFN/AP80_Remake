@@ -1,8 +1,8 @@
-# AP80 独立根文件系统 Phase 6
+# AP80 独立根文件系统 Phase 7
 
-仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase6 识别。
+仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase7 识别。
 
-**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 5](../../firmware/experimental/rootfs-phase5/)，[旧版记录](history.md)保留了先前的测试条件。
+**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 6](../../firmware/experimental/rootfs-phase6/)，[旧版记录](history.md)保留了先前的测试条件。
 
 ## 组成和边界
 
@@ -30,6 +30,21 @@ bash home/rootfs/test-failed-mount.sh /tmp/ap80-build /tmp/ap80-fault
 AP80_BT_DEPS 指向包含 ff、fdk、src 的目录。使用独立安装的交叉工具链时，AP80_SYSROOT 指向其含 usr/mipsel-linux-gnu 的根目录。SEVENZIP 和 FAKEROOT 可指定主机程序。JOBS 控制 BusyBox 并发编译数。镜像 UUID 和打包时间会影响最终哈希。
 
 pack.sh 用 fakeroot 记录 0:0 属主，生成 UBIFS 后重新提取整个 UPT，检查内核、U-Boot、分区校验值、文件内容、权限、属主及链接。test-failed-mount.sh 在独立副本中将 /data 挂载点替换为普通文件，只生成模拟器故障镜像，禁止用于升级。
+
+## Phase 7 播放保护
+
+播放器正在播放时，上滑卡片会回弹，“清除其他”保留播放器，内存紧张时优先回收其他应用。清理操作不再向独立运行的 apd 发送暂停命令。暂停或停止且状态同步后可清除卡片。沿用 Phase 6 显示调度。[固件校验值](../../firmware/experimental/rootfs-phase7/SHA256SUMS)
+
+在 home 下运行以下测试。测试使用模拟任务栈和直接到达终点的弹簧，覆盖八种卡片位置、滑动中开始播放、重复清理、蓝牙收发状态和低内存回收。
+
+```sh
+mmcc -static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections ui/t/tasks.c -lm -o /tmp/ap80-tasks
+qemu-mipsel /tmp/ap80-tasks
+```
+
+真机验收时分别测试本地耳机、蓝牙耳机和手机蓝牙输入。播放中打开其他应用，单独上滑播放器并清除其他应用，检查声音连续、进度继续走、重新打开后台仍有播放器。暂停后重复清理，确认卡片可以移除。
+
+上一轮真机记录的 20 个窗口平均 TE 为 60.11 Hz，LCD 为 34.38 FPS。51 个完整 UI 窗口中有 340/2034 次耗时超过 16.644 ms，绘制平均 7.564 ms，排队平均 0.847 ms，取缓冲与提交错误合计为零。所有窗口末次采样均为 bt=0，无法据此评估蓝牙播放开销。需在相同滑动场景下复测。
 
 ## Phase 6 显示调度和测量
 
