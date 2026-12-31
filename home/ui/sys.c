@@ -128,7 +128,7 @@ static void light_pass(u32 n){ static int was=1; static int fl; if(!lit){ was=0;
 int vol_shown; int vol_max(void){ int m=gset(16); return m<2?100:m>100?100:m; } int vol_get(void){ return CLAMP(gset(17),0,vol_max()); } void vol_set(int v){ v=CLAMP(v,0,vol_max()); if(v!=gset(17)) sset(17,v); }
 int lineout(void){ return gset(45); } void lineout_set(int on){ sset(45,on); }
 /* what a changed setting means for the device */
-static void rem_put(void); static void usb_want(void); static void set_did(int id){ switch(id){ case 13: bl_level(); break; case 16: case 17: case 20: case 21: case 45: snd_volume(); break; case 24: case 57: snd_eq(); break; case 33: apd("filter %d",gset(33)); break; case 48: apd("rg %d",gset(48)); break; case 50: apd("soft %d",gset(50)!=0); break; case 76: apd("rsens %d",gset(76)!=0); break; case 39: rem_put(); break; case 8: usb_want(); break; case 5: ui_lang(); break; } ui_dirty(); }
+static void rem_put(void); static void usb_want(void); static void set_did(int id){ switch(id){ case 13: bl_level(); break; case 16: case 17: case 20: case 21: case 45: snd_volume(); break; case 24: case 57: snd_eq(); break; case 33: snd_filter(); break; case 48: apd("rg %d",gset(48)); break; case 50: apd("soft %d",gset(50)!=0); break; case 76: apd("rsens %d",gset(76)!=0); break; case 39: rem_put(); break; case 8: usb_want(); break; case 5: ui_lang(); break; } ui_dirty(); }
 /* the buttons on the cable of the headphones */
 static void rem_put(void){ s_cmd(gset(39)?"for f in $(find /sys/devices/platform -name earpods_adc_sw); do echo on >$f; done 2>/dev/null &":"for f in $(find /sys/devices/platform -name earpods_adc_sw); do echo off >$f; done 2>/dev/null &"); }
 /* headphones pulled out: the music stops */

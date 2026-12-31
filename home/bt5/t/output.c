@@ -2,6 +2,43 @@
 #include "../apbt/out.c"
 #include <assert.h>
 
+static int writes,filter_writes,filter_value,left,right,port;
+void say(const char *fmt,...){ assert(0); }
+int ctl_set(const char *name,int value){
+    writes++;
+    if(!strcmp(name,"Digital Filter")){
+        filter_writes++;
+        filter_value=value;
+    } else if(!strcmp(name,L_VOL)) left=value;
+    else if(!strcmp(name,R_VOL)) right=value;
+    else if(!strcmp(name,PORT)) port=value;
+    else assert(0);
+    return 0;
+}
+static void test_controls(void){
+    struct controls active={0};
+    out_set(160,170,2);
+    out_filter(3);
+    assert(writes==0);
+    assert(!apply_controls(&active,requested));
+    assert(filter_value==3&&filter_writes==1&&left==160&&right==170&&port==2);
+    int initial=writes;
+    assert(!apply_controls(&active,requested)&&writes==initial);
+    for(int i=0;i<8;i++){
+        out_filter(i);
+        assert(!apply_controls(&active,requested)&&filter_value==i);
+    }
+    out_filter(8);
+    out_set(110,120,2);
+    assert(!apply_controls(&active,requested));
+    assert(left==110&&right==120&&filter_writes==9&&filter_value==7);
+    out_set(130,130,1);
+    assert(!apply_controls(&active,requested)&&port==1&&filter_writes==10);
+    active.port=0;
+    assert(!apply_controls(&active,requested)&&filter_writes==11);
+    puts("OK: 8 filters, live volume, balance, port change and DAC reopen");
+}
+
 enum { FRAMES=8192 };
 static int32_t input[FRAMES][2], expected[FRAMES][2], actual[FRAMES][2];
 
@@ -25,6 +62,7 @@ static int render(int rate,int block,int32_t (*dst)[2]){
 }
 
 int main(void){
+    test_controls();
     for(int i=0;i<FRAMES;i++){
         input[i][0]=(int)((i*7919u)&0xffffff)-8388608;
         input[i][1]=-1-input[i][0];

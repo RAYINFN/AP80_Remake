@@ -22,7 +22,7 @@ void src_init(int wake); void src_ready(int fd,int codec,int rate,int q,const u8
 struct dev{ u8 ba[6]; u32 cls; char name[80]; u8 paired,seen,conn,busy,tries; double tc; }; enum{ BZ_NO,BZ_CON,BZ_DIS,BZ_UNP }; extern volatile int dev_gen; extern volatile int mg_scan_on;
 int mg_devs(struct dev*o,int max); int mg_dev(const u8*ba,struct dev*o); void mg_busy(const u8*ba,int b); void mg_tried(const u8*ba,int n); void mg_scan(int on); void mg_unpair(const u8*ba); void mg_name(const char*n); void mg_touch(const u8*ba); extern int mg_wake;
 extern volatile int rc_src; void rc_volume(int v); extern volatile int rc_abs;
-void out_set(int l,int r,int port); int out_service(void);
+void out_set(int l,int r,int port); int out_service(void); void out_filter(int value);
 /* a rounded whole number in one instruction instead of a call */
 #ifdef __mips__
 static inline int f2i(float f){ float t; int r; __asm__("cvt.w.s %0,%1":"=f"(t):"f"(f)); __asm__("mfc1 %0,%1":"=r"(r):"f"(t)); return r; }

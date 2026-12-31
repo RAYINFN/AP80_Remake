@@ -31,8 +31,17 @@ static int rate_of(int e,const u8*c,int n){ if(A.src&&ep[e].codec==C_SBC&&(n!=6|
     default: if(memcmp(c+2,ep[e].cap+2,6)) return 0; b=c[8]; if(ep[e].codec==C_LDAC){ if(c[9]!=1) return 0; return b==0x20?44100:b==0x10?48000:b==8?88200:b==4?96000:0; } return (b&15)==2?(b>>4)==2?44100:(b>>4)==1?48000:0:0; } }
 /* the state: "state role codec rate scan" + the address, then a line for each device: address, flags, busy, class, name. Written when something has changed */
 static int is_snd(u32 c){ return (c>>8&31)==4; } static int ini_on(void);
+/* A local disconnect closes AVDTP before the controller reports ACL down.
+ * Keep the user's intent separate from automatic retries and codec changes. */
+static struct { u8 ba[6]; double until; } manual;
+static int disconnecting(const u8*ba){
+    return manual.until&&!memcmp(manual.ba,ba,6)&&now()<manual.until;
+}
+static int device_busy(const struct dev*d){
+    return d->conn&&disconnecting(d->ba)?BZ_DIS:d->busy;
+}
 static void st_file(void){ static char old[8192]; static char b[8192]; struct dev d[48]; int n=mg_devs(d,48),k,up=A.sig>=0; struct dev me; int src=A.st>IDLE?A.src:up&&mg_dev(A.ba,&me)&&is_snd(me.cls); k=snprintf(b,sizeof b,"%d %d %s %d %d\n%s\n",!up?0:A.st==STREAM?3:A.st>=OPEN?2:1,up?src?2:1:0,A.st>IDLE?cname[ep[A.ep].codec]:"-",A.st>IDLE?A.rate:0,mg_scan_on,up?ba_s(A.ba):"-"); char*q=b; if(A.st>IDLE&&ep[A.ep].codec==C_APTXHD) while((q=strstr(q,"aptX HD"))) q[4]='_';
-    for(int i=n-1;i>=0&&k<(int)sizeof b-200;i--) if(d[i].paired||d[i].seen||d[i].conn||d[i].busy) k+=snprintf(b+k,sizeof b-k,"%s %d %d %x %s\n",ba_s(d[i].ba),d[i].paired|(up&&!memcmp(d[i].ba,A.ba,6)?2:0)|(d[i].conn?4:0),d[i].busy,d[i].cls,*d[i].name?d[i].name:ba_s(d[i].ba));
+    for(int i=n-1;i>=0&&k<(int)sizeof b-200;i--) if(d[i].paired||d[i].seen||d[i].conn||d[i].busy) k+=snprintf(b+k,sizeof b-k,"%s %d %d %x %s\n",ba_s(d[i].ba),d[i].paired|(up&&!memcmp(d[i].ba,A.ba,6)?2:0)|(d[i].conn?4:0),device_busy(&d[i]),d[i].cls,*d[i].name?d[i].name:ba_s(d[i].ba));
     if(!strcmp(b,old)) return; strcpy(old,b); FILE*f=fopen("/tmp/bt_state.new","w"); if(!f) return; fputs(b,f); fclose(f); rename("/tmp/bt_state.new","/tmp/bt_state"); }
 /* Boost only the receiving thread while filling the jitter buffer. */
 static void receive_priority(int buffered_ms){
@@ -123,7 +132,7 @@ static void ini_answer(const u8*q,int n){ int id=q[1]&63,ok=(q[0]&3)==2; if((q[0
     default: break; } st_file(); }
 /* called again and again: the music begins or ends, somebody does not answer */
 static void go(const u8*ba); static void ini_tick(void){ double t=now(); { static int g=-1; int v=rc_abs?100:pvol; if(v!=g) src_gain(g=v); } if(I.st==I_WAIT){ if(t-I.t>25) ini_fail("没有回应"); return; } if(ini_on()&&t-I.t>(I.st==I_MED?10:6)){ if(I.st>I_UP) I.st=I_UP; else ini_fail("对方没有回答"); return; }
-    if(A.sig<0&&!I.st){ static double tl; if(t-tl>1){ tl=t; struct dev v[48]; int n=mg_devs(v,48); for(int i=0;i<n;i++) if(v[i].conn&&v[i].paired&&is_snd(v[i].cls)&&t-v[i].tc>4&&v[i].tries<2&&!v[i].busy){ mg_tried(v[i].ba,1); go(v[i].ba); break; } } return; }
+    if(A.sig<0&&!I.st){ static double tl; if(t-tl>1){ tl=t; struct dev v[48]; int n=mg_devs(v,48); for(int i=0;i<n;i++) if(v[i].conn&&v[i].paired&&is_snd(v[i].cls)&&t-v[i].tc>4&&v[i].tries<2&&!device_busy(&v[i])){ mg_tried(v[i].ba,1); go(v[i].ba); break; } } return; }
     if(A.sig<0) return; struct dev d; if(!I.st&&A.st==IDLE&&t-A.tid>1.5&&t-A.tid<20){ if(!mg_dev(A.ba,&d)) return; if(is_snd(d.cls)||t-A.tid>5){ memcpy(I.ba,A.ba,6); ini_begin(); } return; }      /* it opened the signalling and waits for us */
     if(!A.src||A.med<0) return; int rt=0,w=src_want(&rt); static double tw,ts; if(ini_on()) return;
     if(w&&A.st==OPEN&&t-tw>.3){ if(I.nre>5&&t-tw<5) return; tw=t; u8 o[16]; /* the rate of the music, if the codec has it */ if(choose(A.ep,capp(A.ep,1),ep[A.ep].n,rt,o)&&t-I.again>600){ int e=A.ep; if(ep[e].codec==C_SBC||ep[e].codec==C_AAC){ int a=o[2]; if(ep[e].codec==C_SBC){ memcpy(o,A.cfg,A.cn); o[2]=(a&0xf0)|(A.cfg[2]&15); } else { u8 z[2]={o[3],o[4]}; memcpy(o,A.cfg,A.cn); o[3]=z[0]; o[4]=z[1]; } } int nr=rate_of(e,o,A.cn),can=0; for(int i=0;i<I.n;i++) if(I.cl[i]&&I.se[i]>>2==A.rseid){ u8 z[16]; if(choose(e,I.cap[i],I.cl[i],rt,z)&&rate_of(e,z,A.cn)==nr) can=1; } if(nr&&nr!=A.rate&&can&&A.own){ memcpy(I.cap[31],A.cfg,16); I.want=A.rate; memcpy(A.cfg,o,A.cn); A.rate=nr; u8 q[24]={A.rseid<<2,7,A.cn}; memcpy(q+3,o,A.cn); I.st=I_RECONF; ini_send(5,q,3+A.cn); tw=0; return; } }
@@ -135,8 +144,24 @@ static void alone(const u8*ba){ struct dev v[48]; int gone=just_gone(ba)&&lnk(ba
 static void go(const u8*ba){ if(A.sig>=0&&!memcmp(A.ba,ba,6)){ if(A.st>=OPEN||ini_on()) return; if(A.st==IDLE){ say("音频还没有建立，重新协商\n"); memcpy(I.ba,ba,6); ini_begin(); return; } } if(A.sig>=0) drop(); ini_stop(); mg_scan(0); mg_busy(ba,BZ_CON); st_file(); { u8 b_[6]; memcpy(b_,ba,6); alone(b_); memcpy(I.ba,b_,6); ba=I.ba; } I.fd=l2_go(ba,25); if(I.fd<0){ say("连接失败 %s\n",ba_s(ba)); mg_busy(ba,0); return; } I.st=I_WAIT; I.t=now(); mg_busy(ba,BZ_CON); say("正在连接 %s\n",ba_s(ba)); }
 static void linked(int f,const u8*ba){ if(I.st!=I_WAIT) ini_clear(); A.sig=f; memcpy(A.ba,ba,6); G.n=0; A.st=IDLE; A.src=0; A.tid=now(); mg_tried(ba,9); mg_touch(ba); struct dev d; rc_src=mg_dev(ba,&d)&&is_snd(d.cls); rc_media(ba); say("%s %s 打开了音频\n",rc_src?"耳机":"手机",ba_s(ba)); }
 static int ba_in(const char*s,u8*b){ unsigned a[6]; if(sscanf(s,"%2x:%2x:%2x:%2x:%2x:%2x",a+5,a+4,a+3,a+2,a+1,a)!=6) return 0; for(int i=0;i<6;i++) b[i]=a[i]; return 1; }
-/* one datagram, one command: connect/disconnect/unpair ADDRESS, scan 0|1, name N, codec C Q, vol L R PORT PERCENT, quit */
-static void command(char*b){ u8 a[6]; int x,y,z,w; if(verbose) say("命令 %s\n",b); if(!strncmp(b,"connect ",8)&&ba_in(b+8,a)) go(a); else if(!strncmp(b,"disconnect ",11)&&ba_in(b+11,a)){ if(A.sig>=0&&!memcmp(A.ba,a,6)) drop(); else { if(I.st==I_WAIT&&!memcmp(I.ba,a,6)) ini_stop(); mg_busy(a,0); let_go(a,1); } } else if(!strncmp(b,"unpair ",7)&&ba_in(b+7,a)){ if(A.sig>=0&&!memcmp(A.ba,a,6)) drop(); mg_unpair(a); } else if(sscanf(b,"scan %d",&x)==1) mg_scan(x); else if(!strncmp(b,"name ",5)&&b[5]) mg_name(b+5);
+/* one datagram, one command: connect/disconnect/unpair ADDRESS, scan 0|1, name N, codec C Q, vol L R PORT PERCENT, filter N, quit */
+static void command(char*b){ u8 a[6]; int x,y,z,w; if(verbose) say("命令 %s\n",b); if(!strncmp(b,"connect ",8)&&ba_in(b+8,a)) {
+        if(disconnecting(a)) manual.until=0;
+        go(a);
+    } else if(!strncmp(b,"disconnect ",11)&&ba_in(b+11,a)){
+        memcpy(manual.ba,a,6);
+        manual.until=now()+8;
+        /* Do not auto-negotiate again on the old ACL if teardown stalls.
+         * A new controller connection resets tries, manual connect ignores it. */
+        mg_tried(a,2);
+        if(A.sig>=0&&!memcmp(A.ba,a,6)) drop();
+        else {
+            if(I.st==I_WAIT&&!memcmp(I.ba,a,6)) ini_stop();
+            mg_busy(a,0);
+            let_go(a,1);
+        }
+    } else if(!strncmp(b,"unpair ",7)&&ba_in(b+7,a)){ if(A.sig>=0&&!memcmp(A.ba,a,6)) drop(); mg_unpair(a); } else if(sscanf(b,"scan %d",&x)==1) mg_scan(x); else if(!strncmp(b,"name ",5)&&b[5]) mg_name(b+5);
+    else if(sscanf(b,"filter %d",&x)==1) out_filter(x);
     else if(sscanf(b,"codec %d %d",&x,&y)==2){ int ch=x!=pref; pref=x; lq=y; if(A.src&&A.st>=OPEN){ if(ch){ memcpy(a,A.ba,6); drop(); go(a); } else if(A.st==STREAM) src_quality(lq); } } else if(sscanf(b,"vol %d %d %d %d",&x,&y,&z,&w)==4){ out_set(x,y,z); rc_volume(w); pvol=w; } else if(!strcmp(b,"quit")) stop_=1; }
 static void help(void){ puts("apbt " VERSION "  独立蓝牙接收服务\n  -v 0-100  音量（不写则沿用当前）\n  -l  线路输出\n  -n 名字  蓝牙名称\n  -c 编码  只提供一种：ldac aptxhd aptx aac sbc\n  -o 文件  日志\n  -d  详细信息\n  -i N  适配器\n运行时：空格 播放/暂停  n p 下一首 上一首  + - 音量  q 退出"); }
 static void rc(const char*s){ struct sockaddr_un a={AF_UNIX,"/tmp/bt_ctl"}; int f=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC,0); if(f>=0){ sendto(f,s,strlen(s),MSG_DONTWAIT,(void*)&a,2+12); close(f); } }
@@ -151,9 +176,9 @@ int main(int c,char**v){ int o,vo=-1,port=2,ix=0; const char*nm="Hidizs AP80",*d
         if(p[6].revents){ int e=0; socklen_t l=sizeof e; getsockopt(I.fd,SOL_SOCKET,SO_ERROR,&e,&l); if(e||(p[6].revents&(POLLERR|POLLHUP))){ ini_fail(strerror(e?e:ECONNREFUSED)); continue; } int f=I.fd; I.fd=-1; fcntl(f,F_SETFL,fcntl(f,F_GETFL)&~O_NONBLOCK); if(I.st==I_WAIT){ if(A.sig>=0){ close(f); I.st=I_NO; } else { linked(f,I.ba); ini_begin(); } } else { int z=A.src?24576:65536; setsockopt(f,SOL_SOCKET,A.src?SO_SNDBUF:SO_RCVBUF,&z,4); A.med=f; I.st=I_UP; mg_busy(A.ba,0); say("已就绪：%s %d Hz\n",cname[ep[A.ep].codec],A.rate); } st_file(); continue; }
         if(p[3].revents){ static u8 b[2048]; for(int i=0;i<8;i++){ int n=recv(A.med,b,sizeof b,MSG_DONTWAIT); if(n<0&&errno==EAGAIN) break; if(n<=0){ med_close(); if(A.st==STREAM) halt(); if(A.st>IDLE) A.st=IDLE; st_file(); break; } media(b,n); } }
         if(p[2].revents){ u8 b[1100]; int n=recv(A.sig,b,sizeof b,MSG_DONTWAIT); if(n<=0){ if(n==0||errno!=EAGAIN) ended(); } else sigh(b,n); }
-        if(p[0].revents){ struct l2 a; socklen_t l=sizeof a; int f=accept(ls,(void*)&a,&l); if(f>=0){ int oth=A.sig<0||memcmp(a.ba,A.ba,6); if(oth&&just_gone(a.ba)&&(A.sig>=0||I.st==I_WAIT)){ say("%s 刚断开又连回来，不接受\n",ba_s(a.ba)); close(f); mg_drop(a.ba); }
+        if(p[0].revents){ struct l2 a; socklen_t l=sizeof a; int f=accept(ls,(void*)&a,&l); if(f>=0){ int oth=A.sig<0||memcmp(a.ba,A.ba,6); if(disconnecting(a.ba)||(oth&&just_gone(a.ba)&&(A.sig>=0||I.st==I_WAIT))){ say("%s 刚断开又连回来，不接受\n",ba_s(a.ba)); close(f); mg_drop(a.ba); }
             else if(A.sig<0||(oth&&!A.src&&A.st!=STREAM&&!ini_on())){ if(A.sig>=0){ say("换到新的设备 %s\n",ba_s(a.ba)); drop(); } if(I.st==I_WAIT) ini_stop(); mg_busy(a.ba,0); linked(f,a.ba); st_file(); } else if(A.st==OPEN&&A.med<0&&!memcmp(a.ba,A.ba,6)){ med_take(f); if(A.src) I.st=I_UP; } else { if(verbose) say("一个多余的连接被拒绝 %s\n",ba_s(a.ba)); close(f); if(oth) mg_drop(a.ba); } } }
-        if(p[1].revents){ struct l2 a; socklen_t l=sizeof a; int f=accept(lc,(void*)&a,&l); if(f>=0){ if(A.sig>=0?memcmp(a.ba,A.ba,6)!=0:just_gone(a.ba)&&I.st==I_WAIT) close(f); else rc_channel(f); } }
+        if(p[1].revents){ struct l2 a; socklen_t l=sizeof a; int f=accept(lc,(void*)&a,&l); if(f>=0){ if(disconnecting(a.ba)||(A.sig>=0?memcmp(a.ba,A.ba,6)!=0:just_gone(a.ba)&&I.st==I_WAIT)) close(f); else rc_channel(f); } }
         if(p[4].revents){ char k; if(read(0,&k,1)<=0) in=0; else switch(k){ static int pl=1; case 'q': stop_=1; break; case ' ': pl=A.st==STREAM; rc(pl?"pause":"play"); break; case 'n': rc("next"); break; case 'p': rc("prev"); break; case '+': case '=': out_vol(-2); break; case '-': out_vol(2); break; } }
         ini_tick(); if(G.t&&now()-G.at>(G.n?2:1.5)){ if((A.sig>=0&&!memcmp(A.ba,G.ba,6))||(I.st==I_WAIT&&!memcmp(I.ba,G.ba,6))) G.t=0; else if(!lnk(G.ba)){ if(now()-G.t>8) G.t=0; else G.at=now(); } else if(G.n<4){ say("断开链路 %s\n",ba_s(G.ba)); G.n++; G.at=now(); mg_drop(G.ba); } else G.t=0; } st_file();
         double t1=now(); if(A.st==STREAM&&A.src&&t1-tick>10){ if(verbose) say("%s 已发 %u 包 %.0f kbps\n",cname[ep[A.ep].codec],src_pk,src_by*8/(t1-A.t0+.001)/1000); tick=t1; }
