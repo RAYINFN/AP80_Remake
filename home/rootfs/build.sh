@@ -32,6 +32,16 @@ install -m 755 ui/ap80 root/usr/bin/ap80
 mmcc -static -Os -Wall -Wextra -Werror -Wl,--gc-sections "$here/ap80-watch.c" -o ap80-watch
 mipsel-linux-gnu-strip ap80-watch
 install -m 755 ap80-watch root/usr/bin/ap80-watch
+# Compile the Bluetooth service from this checkout, using prepared codec
+# dependencies read-only. No cached objects from the dependency tree.
+bt="$repo/home/bt5"
+deps=$(realpath "${AP80_BT_DEPS:-$bt}")
+mkdir -p bt5/apbt
+cp "$bt"/apbt/*.{c,h,sh} bt5/apbt/
+for name in ff fdk src; do ln -s "$deps/$name" bt5/; done
+for name in ldac ldacenc; do ln -s "$bt/$name" bt5/; done
+M= ALL=1 bash bt5/apbt/mk.sh
+install -m 755 bt5/apbt/apbt root/usr/bin/apbt
 python3 "$here/trim.py" base root
 
 # Never install on the host. Some unmapped user namespaces return EINVAL

@@ -1,10 +1,10 @@
 # AP80 精简 RootFS 实验版
 
-适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase1b`。旧版 `phase1` 对应提交 `cca2e66`。
+适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase2`，前一版 `phase1b` 对应提交 `6a6116b`。旧版 `phase1` 对应提交 `cca2e66`。
 
 ## 构建边界
 
-使用 Buildroot 2025.02.6 的 `skeleton-custom` 目标组装目录，重新交叉编译 musl 静态 UI 和守护程序，再生成 UBIFS 和 UPT。保留已有 BusyBox init、glibc 2.16、apd、apbt、字体、升级工具、蓝牙及文件系统辅助程序。配置中的 `BR2_INIT_NONE` 表示不再额外安装 init。当前阶段仍依赖基线固件中的二进制文件。不要把 defconfig 直接用于完整的 Buildroot world 构建。
+使用 Buildroot 2025.02.6 的 `skeleton-custom` 目标组装目录，重新交叉编译 musl 静态 UI、守护程序和蓝牙服务 apbt，再生成 UBIFS 和 UPT。保留已有 BusyBox init、glibc 2.16、apd、字体、升级工具、蓝牙及文件系统辅助程序。配置中的 `BR2_INIT_NONE` 表示不再额外安装 init。当前阶段仍依赖基线固件中的二进制文件。不要把 defconfig 直接用于完整的 Buildroot world 构建。
 
 - 删除无调用方的 GNU coreutils 和 timeout 包装脚本，删除缺少 ext2fs 等依赖的 mke2fs 及其别名、mkfs.jffs2、liblzo2 和 libncurses。依赖这些工具的自定义脚本须单独检查。保留 FAT、exFAT、NTFS、UBI 和 NAND 工具。
 - SD 卡仅由播放器启动脚本同步挂载，挂载完成后仍按原顺序恢复备份。保留热插拔路径。存在 fps_test.txt 才启动帧率测试。串口改为按回车启动 shell，BusyBox 仍保留一个等待进程。USB 调试和播放器崩溃恢复保持原样。
@@ -15,12 +15,14 @@
 
 在 Linux x86-64 上准备干净的 [Buildroot 2025.02.6](https://github.com/buildroot/buildroot/tree/2025.02.6) 源码、Buildroot 主机依赖、项目的 mmcc 和 mipsel-linux-gnu-strip、readelf、7z、fakeroot、mtd-utils、genisoimage、ubi-reader 0.8.16、qemu-user、qemu-system-mips 和 dosfstools。提取工具用该版 ubi-reader 的内部接口核对属主，并在普通用户目录恢复权限。仅用于仓库内已校验的可信镜像。构建路径请避免空格。
 
+编译 apbt 需要按 home/bt5/deps.sh 准备 MIPS 静态音频库。默认从 home/bt5 读取 ff、fdk 和 src，也可以设置 AP80_BT_DEPS 指向已有这三个目录的依赖树。如果 mmcc 缺少 Linux UAPI 头文件，设置 MIPS_UAPI 指向交叉工具链的目标 include 目录。构建脚本在新工作目录中编译 apbt 和 LDAC，跳过依赖树中旧的目标文件。
+
 在仓库根目录执行以下命令。输出目录和两个测试目录必须尚不存在。可通过环境变量 SEVENZIP 和 FAKEROOT 指定可执行文件路径。
 
 ```bash
 bash home/rootfs/build.sh /path/to/buildroot-2025.02.6 /tmp/ap80-build
 python3 home/rootfs/boot-test.py /tmp/ap80-build/iso/SYSTEM.UBI /tmp/ap80-baseline
-python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase1
+python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase2
 ```
 
 脚本会核对输入包、内核及 U-Boot，检查 ELF 依赖和脚本解释器，回读 UPT 并比对 UBIFS、文件内容、模式和链接，使用固件自身的加载器检查动态程序。通过后生成 `update.upt` 和 `SHA256SUMS`。UBIFS UUID 和镜像时间戳会影响不同构建的哈希。
@@ -57,3 +59,12 @@ python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase1
 | 守护进程私有脏页（KiB） | 72、76 | 12、12 |
 
 两次 phase1b 均通过模拟器故障恢复和正常退出检查。测试向模拟器内的 UI 发送 SIGKILL，确认退出码 137 写入日志，守护进程 PID 不变，UI 和 apd 获得新 PID。再向新 UI 发送 SIGTERM，确认守护程序随 UI 退出。未实测真机低内存、连续崩溃退避或播放期间的表现。
+
+## phase2 蓝牙接收优化
+
+与 phase1b 回读文件树相比，只有 /usr/bin/apbt 和 /etc/ap80_profile 变化。UPT 共 24,047,616 字节。包中的 UIMAGE.BIN 和 UBOOT.BIN 与官方 2.3 逐字节一致。
+
+- 蓝牙接收期间，仅收到媒体包且仍处于播放状态时，设备列表最多间隔一秒刷新。管理事件、控制命令、连接变化和手动断开标记到期仍触发更新。状态文件发布失败后允许重试。
+- 手机不提供 BIP 封面服务或重试耗尽后，封面线程退出，同一会话不再创建。下一次 AVRCP 会话允许重新探测。支持封面传输的连接仍保留工作线程。
+- 在 MIPS QEMU 下模拟 10 秒内 2,000 批纯媒体事件，设备列表快照从每批一次降至总计 10 次。模拟 SDP 返回空服务记录后，工作线程完成一次查询并退出。测试命令见 [固件说明](../../firmware/README.md)。
+- 通过 5 种编解码器回环、8 种滤波器控制、16 组重采样对比、手动断开与重连、模拟 PCM 播放和线程清理测试。整机模拟通过挂载、触摸、UI 异常重启和正常退出测试。未测量实体 AP80 上的蓝牙 CPU 占用、射频丢包、DAC 输出或续航。

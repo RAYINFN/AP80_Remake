@@ -68,7 +68,7 @@ prefix, marker, loop = startup.read_text().partition("n=0\nwhile :; do\n")
 if not marker or "/usr/bin/ap80 2>/tmp/ap80.err" not in loop:
     sys.exit("unexpected UI startup script")
 startup.write_text(prefix + "exec /usr/bin/ap80-watch\n")
-(target / "etc/ap80_profile").write_text("phase1b\n")
+(target / "etc/ap80_profile").write_text("phase2\n")
 
 # Resolve each ELF dependency in the device tree, not the build host.
 count = 0

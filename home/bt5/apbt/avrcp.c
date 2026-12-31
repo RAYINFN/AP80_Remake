@@ -74,7 +74,11 @@ static int bip_get(const char*h){ u8 q[80]; int n=3; q[0]=0x83; if(B.has){ q[n++
 static int convert(void){ static char*const av[]={"/usr/bin/wallconv","-c","/tmp/bt_cover.jpg","/tmp/bt_cover.tmp","208",0},*const ev[]={"PATH=/bin:/usr/bin",0}; long p=syscall(NR(2)); if(p==0){ int n=(int)syscall(NR(5),"/dev/null",2,0); for(int i=0;i<3;i++) syscall(NR(63),n,i); for(int i=3;i<256;i++) syscall(NR(6),i); syscall(NR(34),10); syscall(NR(11),av[0],av,ev); syscall(NR(1),127); } if(p<0) return 0; int st_=-1; for(int i=0;i<150;i++){ long r=syscall(NR(114),p,&st_,1,0); if(r==p) break; if(r<0){ st_=-1; break; } if(i==149){ syscall(NR(37),p,9); syscall(NR(114),p,&st_,0,0); st_=-1; } usleep(40000); }
     syscall(NR(10),"/tmp/bt_cover.jpg"); LG("AVS convert %x\n",st_); if(st_){ syscall(NR(10),"/tmp/bt_cover.tmp"); return 0; } return syscall(NR(38),"/tmp/bt_cover.tmp","/tmp/bt_cover.raw")==0; }
 /* The BIP worker owns B until it has closed the connection. */
-static int cover_running;
+static int cover_running,cover_exhausted=-1;
+static int cover_needed(void){
+    return !cover_running && cover_exhausted!=A.gen &&
+           A.fd>=0 && A.up && caps>0 && !rc_src;
+}
 static void*cover_thr(void*x){
     setpriority(PRIO_PROCESS,0,6);
     int gen=-1,psm=0,tries=0; u32 next=0; for(;;){ usleep(200000); lk(); int g=A.gen,on=A.fd>=0&&A.up&&caps>0&&!rc_src; u8 ba[6]; memcpy(ba,A.ba,6); char h[16]; memcpy(h,hd,16); int need=*h&&strcmp(h,hd_done); ul();
@@ -85,13 +89,26 @@ static void*cover_thr(void*x){
             ul();
             return 0;
         }
-        if(B.fd<0){ if(psm<0||tries>3||(int)(now()-next)<0) continue; tries++; next=now()+4000*tries; if(!psm){ int r=sdp_psm(ba); psm=r>0?r:r==0?-1:0; } if(psm<=0) continue; if(bip_open(ba,psm)){ tries=0; lk(); hd_done[0]=0; ul(); want_attr=1; poke(); } continue; }
+        if(B.fd<0){ /* No service or retries exhausted: stop until the next session. */
+            if(psm<0||tries>3){
+                lk();
+                cover_exhausted=gen;
+                cover_running=0;
+                ul();
+                return 0;
+            }
+            if((int)(now()-next)<0) continue;
+             tries++; next=now()+4000*tries; if(!psm){ int r=sdp_psm(ba); psm=r>0?r:r==0?-1:0; } if(psm<=0) continue; if(bip_open(ba,psm)){ tries=0; lk(); hd_done[0]=0; ul(); want_attr=1; poke(); } continue; }
         struct pfd p={B.fd,1,0}; if(poll_(&p,1,0)==1){ u8 t[64]; if((p.re&0x18)||rd_(B.fd,t,64)<=0){ bip_end(); next=now()+2000; continue; } }
-        if(need){ int ok=bip_get(h)&&convert(); lk(); if(!strcmp(h,hd)){ memcpy(hd_done,h,16); cov=ok; cov_seq++; } else hd_done[0]=0; ul(); if(ok) publish(); } } return x; }
+        if(need){ int ok=bip_get(h)&&convert(); lk(); int current=A.gen==gen&&A.up&&!rc_src;
+            if(current&&!strcmp(h,hd)){ memcpy(hd_done,h,16); cov=ok; cov_seq++; }
+            else if(current) hd_done[0]=0;
+            ul();
+            if(current&&ok) publish(); } } return x; }
 static void ensure_cover_worker(void){
     pthread_t worker;
     lk();
-    if(!cover_running&&A.fd>=0&&A.up&&caps>0&&!rc_src){
+    if(cover_needed()){
         if(!pthread_create(&worker,0,cover_thr,0)){
             cover_running=1;
             pthread_detach(worker);

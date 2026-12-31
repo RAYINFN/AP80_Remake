@@ -42,7 +42,24 @@ static int device_busy(const struct dev*d){
 }
 static void st_file(void){ static char old[8192]; static char b[8192]; struct dev d[48]; int n=mg_devs(d,48),k,up=A.sig>=0; struct dev me; int src=A.st>IDLE?A.src:up&&mg_dev(A.ba,&me)&&is_snd(me.cls); k=snprintf(b,sizeof b,"%d %d %s %d %d\n%s\n",!up?0:A.st==STREAM?3:A.st>=OPEN?2:1,up?src?2:1:0,A.st>IDLE?cname[ep[A.ep].codec]:"-",A.st>IDLE?A.rate:0,mg_scan_on,up?ba_s(A.ba):"-"); char*q=b; if(A.st>IDLE&&ep[A.ep].codec==C_APTXHD) while((q=strstr(q,"aptX HD"))) q[4]='_';
     for(int i=n-1;i>=0&&k<(int)sizeof b-200;i--) if(d[i].paired||d[i].seen||d[i].conn||d[i].busy) k+=snprintf(b+k,sizeof b-k,"%s %d %d %x %s\n",ba_s(d[i].ba),d[i].paired|(up&&!memcmp(d[i].ba,A.ba,6)?2:0)|(d[i].conn?4:0),device_busy(&d[i]),d[i].cls,*d[i].name?d[i].name:ba_s(d[i].ba));
-    if(!strcmp(b,old)) return; strcpy(old,b); FILE*f=fopen("/tmp/bt_state.new","w"); if(!f) return; fputs(b,f); fclose(f); rename("/tmp/bt_state.new","/tmp/bt_state"); }
+    if(!strcmp(b,old)) return;
+    FILE*f=fopen("/tmp/bt_state.new","w");
+    if(!f) return;
+    int ok=fputs(b,f)>=0;
+    if(!fclose(f)&&ok&&!rename("/tmp/bt_state.new","/tmp/bt_state"))
+        strcpy(old,b);
+}
+/* Management changes wake the poll loop through mg_wake. Pure media
+ * batches do not change the device list. Keep a bounded fallback refresh
+ * for missed notifications, and publish a manual disconnect expiry promptly. */
+static void refresh_state(int media_only,double t){
+    static double refresh_at,expiry;
+    if(media_only && A.st==STREAM && !A.src && t<refresh_at &&
+       (!expiry || t<expiry)) return;
+    st_file();
+    refresh_at=t+1;
+    expiry=manual.until>t?manual.until:0;
+}
 /* Boost only the receiving thread while filling the jitter buffer. */
 static void receive_priority(int buffered_ms){
     static int priority=0;
@@ -170,7 +187,9 @@ int main(int c,char**v){ int o,vo=-1,port=2,ix=0; const char*nm="Hidizs AP80",*d
     if(svc?out_service()<0:out_init(vo,port)<0){ say("没有找到 AP80 的音量控制，为了安全不运行。\n"); return 1; } if(mg_init(ix,nm,dir)<0){ out_down(); return 1; }
     int wk[2]; if(pipe2(wk,O_CLOEXEC|O_NONBLOCK)<0) return 1; mg_wake=wk[1]; int cs=-1; if(svc){ struct sockaddr_un u={AF_UNIX,"/tmp/bt_cmd"}; unlink(u.sun_path); cs=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC,0); if(cs<0||bind(cs,(void*)&u,sizeof u)<0) say("bt_cmd: %s\n",strerror(errno)); src_init(wk[1]); }
     ls=l2_listen(25,1691); int lc=l2_listen(23,672); fcntl(ls,F_SETFL,O_NONBLOCK); fcntl(lc,F_SETFL,O_NONBLOCK); pthread_t t; if(ls<0||lc<0){ mg_down(); out_down(); return 1; } pthread_create(&t,0,sdp_thr,0); st_file(); say("蓝牙名称「%s」（%s），等待手机连接\n",nm,ba_s(my_ba)); double tick=0,c0=0,w0=now(); int in=!svc&&isatty(0); if(svc){ u8 b[6]; if(mg_known(b)) go(b); }
-    while(!stop_){ struct pollfd p[8]={{ls,POLLIN},{lc,POLLIN},{A.sig,POLLIN},{A.med,POLLIN},{in?0:-1,POLLIN},{cs,POLLIN},{I.fd,POLLOUT},{wk[0],POLLIN}}; if(poll(p,8,ini_on()||A.src||G.t?200:1000)<0) continue;
+    while(!stop_){ struct pollfd p[8]={{ls,POLLIN},{lc,POLLIN},{A.sig,POLLIN},{A.med,POLLIN},{in?0:-1,POLLIN},{cs,POLLIN},{I.fd,POLLOUT},{wk[0],POLLIN}}; int ready=poll(p,8,ini_on()||A.src||G.t?200:1000);
+        if(ready<0) continue;
+        int media_only=ready==1 && p[3].revents==POLLIN && A.st==STREAM;
         if(p[7].revents){ char z[64]; while(read(wk[0],z,64)>0); }
         if(p[5].revents){ static char z[600]; int n=recv(cs,z,599,MSG_DONTWAIT); if(n>0){ z[n]=0; command(z); st_file(); continue; } }
         if(p[6].revents){ int e=0; socklen_t l=sizeof e; getsockopt(I.fd,SOL_SOCKET,SO_ERROR,&e,&l); if(e||(p[6].revents&(POLLERR|POLLHUP))){ ini_fail(strerror(e?e:ECONNREFUSED)); continue; } int f=I.fd; I.fd=-1; fcntl(f,F_SETFL,fcntl(f,F_GETFL)&~O_NONBLOCK); if(I.st==I_WAIT){ if(A.sig>=0){ close(f); I.st=I_NO; } else { linked(f,I.ba); ini_begin(); } } else { int z=A.src?24576:65536; setsockopt(f,SOL_SOCKET,A.src?SO_SNDBUF:SO_RCVBUF,&z,4); A.med=f; I.st=I_UP; mg_busy(A.ba,0); say("已就绪：%s %d Hz\n",cname[ep[A.ep].codec],A.rate); } st_file(); continue; }
@@ -180,7 +199,9 @@ int main(int c,char**v){ int o,vo=-1,port=2,ix=0; const char*nm="Hidizs AP80",*d
             else if(A.sig<0||(oth&&!A.src&&A.st!=STREAM&&!ini_on())){ if(A.sig>=0){ say("换到新的设备 %s\n",ba_s(a.ba)); drop(); } if(I.st==I_WAIT) ini_stop(); mg_busy(a.ba,0); linked(f,a.ba); st_file(); } else if(A.st==OPEN&&A.med<0&&!memcmp(a.ba,A.ba,6)){ med_take(f); if(A.src) I.st=I_UP; } else { if(verbose) say("一个多余的连接被拒绝 %s\n",ba_s(a.ba)); close(f); if(oth) mg_drop(a.ba); } } }
         if(p[1].revents){ struct l2 a; socklen_t l=sizeof a; int f=accept(lc,(void*)&a,&l); if(f>=0){ if(disconnecting(a.ba)||(A.sig>=0?memcmp(a.ba,A.ba,6)!=0:just_gone(a.ba)&&I.st==I_WAIT)) close(f); else rc_channel(f); } }
         if(p[4].revents){ char k; if(read(0,&k,1)<=0) in=0; else switch(k){ static int pl=1; case 'q': stop_=1; break; case ' ': pl=A.st==STREAM; rc(pl?"pause":"play"); break; case 'n': rc("next"); break; case 'p': rc("prev"); break; case '+': case '=': out_vol(-2); break; case '-': out_vol(2); break; } }
-        ini_tick(); if(G.t&&now()-G.at>(G.n?2:1.5)){ if((A.sig>=0&&!memcmp(A.ba,G.ba,6))||(I.st==I_WAIT&&!memcmp(I.ba,G.ba,6))) G.t=0; else if(!lnk(G.ba)){ if(now()-G.t>8) G.t=0; else G.at=now(); } else if(G.n<4){ say("断开链路 %s\n",ba_s(G.ba)); G.n++; G.at=now(); mg_drop(G.ba); } else G.t=0; } st_file();
-        double t1=now(); if(A.st==STREAM&&A.src&&t1-tick>10){ if(verbose) say("%s 已发 %u 包 %.0f kbps\n",cname[ep[A.ep].codec],src_pk,src_by*8/(t1-A.t0+.001)/1000); tick=t1; }
+        ini_tick(); if(G.t&&now()-G.at>(G.n?2:1.5)){ if((A.sig>=0&&!memcmp(A.ba,G.ba,6))||(I.st==I_WAIT&&!memcmp(I.ba,G.ba,6))) G.t=0; else if(!lnk(G.ba)){ if(now()-G.t>8) G.t=0; else G.at=now(); } else if(G.n<4){ say("断开链路 %s\n",ba_s(G.ba)); G.n++; G.at=now(); mg_drop(G.ba); } else G.t=0; }
+        double t1=now();
+        refresh_state(media_only,t1);
+         if(A.st==STREAM&&A.src&&t1-tick>10){ if(verbose) say("%s 已发 %u 包 %.0f kbps\n",cname[ep[A.ep].codec],src_pk,src_by*8/(t1-A.t0+.001)/1000); tick=t1; }
         if(A.st==STREAM&&!A.src&&t1-tick>10){ struct rusage u; getrusage(RUSAGE_SELF,&u); double c1=u.ru_utime.tv_sec+u.ru_stime.tv_sec+(u.ru_utime.tv_usec+u.ru_stime.tv_usec)/1e6; char s[160]; out_stat(s,160); say("%s %.0f kbps  %s  丢包 %u  坏包 %u  CPU %.1f%%\n",cname[ep[A.ep].codec],A.by*8/(t1-A.t0+.001)/1000,s,A.lost,A.bad,tick?(c1-c0)/(t1-tick)*100:(c1)/(t1-w0)*100); c0=c1; tick=t1; } }
     say("退出\n"); if(A.sig>=0){ u8 b[6]; memcpy(b,A.ba,6); ended(); mg_drop(b); usleep(200000); } out_down(); mg_down(); unlink("/tmp/bt_np"); unlink("/tmp/bt_state"); return 0; }

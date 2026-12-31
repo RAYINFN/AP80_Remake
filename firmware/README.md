@@ -6,6 +6,7 @@
 | `experimental/audio-scheduling/update.upt` | 以仓库 4.1.2 系统为基础的调度测试版。保留原版内核和 U-Boot，未包含恢复分区。 |
 | `experimental/rootfs-phase1/update.upt` | [精简 RootFS 实验版](../home/rootfs/README.md)，沿用音频调度版和官方内核，不含恢复分区。 |
 | `experimental/rootfs-phase1b/update.upt` | [空闲调度实验版](../home/rootfs/README.md)，采用静态 UI 守护程序，沿用官方内核，不含恢复分区。 |
+| `experimental/rootfs-phase2/update.upt` | [蓝牙接收优化版](../home/rootfs/README.md)，保留官方内核和 U-Boot，不含恢复分区。 |
 
 **测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。各目录的文件同名，不要混放。
 
@@ -43,6 +44,8 @@ mmcc -static -O2 -Wl,--gc-sections t/roundtrip.c apbt/{enc,dec}.o apbt/{l_,e_}*.
 qemu-mipsel /tmp/test-codecs
 mmcc -static -D_GNU_SOURCE -O2 -ffunction-sections -Wl,--gc-sections,--wrap=mg_devs,--wrap=mg_drop t/bt_controls.c apbt/{out,card,dec,enc,src,mgmt,sdp,avrcp}.o apbt/{l_,e_}*.o fdk/libfdkenc.a -Lff/lib -lavcodec -lswresample -lavutil -lm -lpthread -o /tmp/test-controls
 qemu-mipsel /tmp/test-controls
+mmcc -static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections t/cover.c -o /tmp/test-cover -pthread
+qemu-mipsel /tmp/test-cover
 python3 t/playback.py qemu-mipsel apd/apd
 ```
 
