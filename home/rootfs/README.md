@@ -1,8 +1,8 @@
-# AP80 独立根文件系统 Phase 5
+# AP80 独立根文件系统 Phase 6
 
-仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase5 识别。
+仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。版本仍显示 4.1.2，通过 /etc/ap80_profile 中的 phase6 识别。
 
-**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 4](../../firmware/experimental/rootfs-phase4/)，[旧版记录](history.md)保留了先前的测试条件。
+**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 5](../../firmware/experimental/rootfs-phase5/)，[旧版记录](history.md)保留了先前的测试条件。
 
 ## 组成和边界
 
@@ -31,7 +31,27 @@ AP80_BT_DEPS 指向包含 ff、fdk、src 的目录。使用独立安装的交叉
 
 pack.sh 用 fakeroot 记录 0:0 属主，生成 UBIFS 后重新提取整个 UPT，检查内核、U-Boot、分区校验值、文件内容、权限、属主及链接。test-failed-mount.sh 在独立副本中将 /data 挂载点替换为普通文件，只生成模拟器故障镜像，禁止用于升级。
 
-## 本次验证结果
+## Phase 6 显示调度和测量
+
+真机基线为 20 个约三秒的窗口，面板同步脉冲均值 60.105 Hz，LCD 中断估算均值 43.99 FPS，范围 21.5 至 54.1 FPS。单独的探测记录显示典型传输约 8.66 ms。静止画面和去重会降低提交次数，以上数据不能直接换算成掉帧数。
+
+- 用户态只在已有队列等待期间观察已排队到发送中的状态变化，以两次读数中点估算发送时刻。初始周期 16,644 微秒，按后续观测平滑更新。每帧校正最多 1 毫秒，超过八周期无新参考或状态异常时恢复软件时钟。没有直接读取每个 TE 中断，不能保证硬件锁相。
+- 队列等待根据预测时机在 400 与 1,200 微秒之间选择，累计请求睡眠仍不超过 32 毫秒。双缓冲继续由驱动分配。转场结束只提交一次完整画面，另一缓冲区按已有分块记录重绘。等权混合改用整数运算。蓝牙播放期间更早启用已有的轻量动画模式，临时触发不会永久改变后续转场。
+- 计时默认关闭。SD 卡根目录只放空文件 `fps_test.txt`，移除 `te_test.txt`，重启约 20 秒后连续滑动 60 秒。分别测无播放、本地播放、蓝牙播放，保持相同操作与 CPU 频率。每轮另存 `fps_result.txt`，测试完成后移除触发文件。运行 `python3 home/rootfs/frame-report.py fps_result.txt` 读取报告。
+- UI 记录每秒最多写一次到 tmpfs，测试结束后脚本合并到 SD 卡报告。prep_us、grab_us、draw_us、queue_us、send_us 分别是准备、取缓冲、取到缓冲后绘制、等待前一帧出队、提交调用的平均微秒数。send_us 不代表 DMA 完成耗时。peak_us 是窗口内最高总耗时，over 统计超过 16,644 微秒的次数。bt 为窗口末次采样的蓝牙播放标记，quick 为缓存路径次数，waits 为等待次数，edges 为观测到的发送边沿数，errors 为取缓冲或提交错误数。
+
+MIPS QEMU 通过虚拟队列和时钟回绕、单次末帧提交、65,536 对灰阶中点混合、3,840 组缩放、双缓冲像素、模拟播放和整机启动恢复测试。模拟 8.144 毫秒队列等待时，唤醒 11 次，固定 400 微秒轮询需 21 次。未实测新版真机帧率。UPT 与 Phase 5 同为 24,174,592 字节。[校验值](../../firmware/experimental/rootfs-phase6/SHA256SUMS)
+
+在仓库根目录运行新增测试。
+
+```bash
+for test in panel finish; do
+    mmcc -static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+        "home/ui/t/$test.c" -lm -o "/tmp/ap80-$test" && qemu-mipsel "/tmp/ap80-$test" || exit 1
+done
+```
+
+## Phase 5 验证记录
 
 最终 UPT 为 24,174,592 字节，内部 UBIFS 为 20,951,040 字节。SHA256 见[固件校验文件](../../firmware/experimental/rootfs-phase5/SHA256SUMS)。二次提取与输入文件树一致。已检查 35 个 ELF、20 个动态程序和 283 个 BusyBox 命令入口。官方内核和 U-Boot 与 2.3 逐字节相同。
 

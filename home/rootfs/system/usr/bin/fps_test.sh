@@ -12,9 +12,10 @@ i=0
 while [ $i -lt 20 ]; do
     sleep 3
     B=$(snap)
-    echo "$A $B" | awk '{s=$4-$1; if(s>0) printf "TE_Hz %.1f  LCD_fps %.1f\n", ($5-$2)/s, ($6-$3)/s}' >>$R
+    echo "$A $B" | awk '{s=$4-$1; if(s>0) printf "TE_Hz %.1f  LCD_fps %.1f end_ms %.0f\n", ($5-$2)/s, ($6-$3)/s, $4*1000}' >>$R
     A=$B
     i=$((i+1))
 done
 grep -E 'slcd_vsync|lcdc' /proc/interrupts >>$R
+[ ! -s /tmp/frame_stats.txt ] || cat /tmp/frame_stats.txt >>$R
 cp $R $SD/fps_result.txt && sync

@@ -5,8 +5,8 @@ import sys
 import tempfile
 
 root = Path(sys.argv[1]).resolve() / "back"
-if not (root / "etc/ap80_profile").read_text().strip() == "phase5":
-    sys.exit("expected a phase5 readback")
+if (root / "etc/ap80_profile").read_text().strip() not in ("phase5", "phase6"):
+    sys.exit("expected independent rootfs")
 
 with tempfile.TemporaryDirectory() as work:
     def run(program, *args):

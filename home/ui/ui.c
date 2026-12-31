@@ -190,11 +190,12 @@ static int movie(void){ float q=shell_lockq(); if(q>0){ if(tr.p) tr_end(); if(G.
 int ui_frame(void){ if(timed&&(int)(msnow()-timer)>=0){ timed=0; dirty=1; } if(tc.ft&&(int)(msnow()-tc.ft)>100){ tc.ft=0; dirty=1; }
     if(tc.down&&!tc.moved&&!tc.mode&&!tc.longd&&(tc.z.flags&H_LONG)){ int d=(int)(msnow()-tc.t0); if(d>=480){ tc.longd=1; if(tell(&tc.z,EV_LONG)==2){ tc.mode=M_DRAG; tell(&tc.z,EV_DRAG); } } else ui_after(481-d); }
     if(G.mode&&G.mode!=GM_MEDIA&&!G.ph&&tc.down&&G.dy<-40){ int d=(int)(msnow()-G.t); if(d>=200) gest_hold(); else ui_after(201-d); }
-    if(!dirty) return 0; u32 n=usnow(); frame_start(&clock60,n); float d=(n-last)/1e6f; last=n; ui_dt=d<0||d>.05f?1.f/60:d; ui_now=msnow(); dirty=0; for(struct page*p=top_,*q;p;p=q){ q=p->below; if(p->c->tick) p->c->tick(p); } shell_tick(); if(!s_screen()){ if(tr.p) tr_end(); mv_stop(-1); lm=0; clock60.active=0; return 0; } if(mv_on()&&ui_dt>.021f) ui_dt=.021f;
+    if(!dirty) return 0; u32 n=usnow(); frame_start(&clock60,n); scr_frame_start(n,BT.st==3); float d=(n-last)/1e6f; last=n; ui_dt=d<0||d>.05f?1.f/60:d; ui_now=msnow(); dirty=0; for(struct page*p=top_,*q;p;p=q){ q=p->below; if(p->c->tick) p->c->tick(p); } shell_tick(); if(!s_screen()){ if(tr.p) tr_end(); mv_stop(-1); lm=0; clock60.active=0; return 0; } if(mv_on()&&ui_dt>.021f) ui_dt=.021f;
     nz=0; own=0; own_u=0;
     int m=movie();
     if(m<0){ r_begin(); base(); m=r_end(); }
     if(!dirty && !tc.down) clock60.active=0;
+    else if(m>0) clock60.due=scr_deadline(clock60.due);
     return m;
 }
 /* Process input immediately, but coalesce updates before the next frame.

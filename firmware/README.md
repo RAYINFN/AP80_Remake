@@ -10,6 +10,7 @@
 | `experimental/rootfs-phase3/update.upt` | [蓝牙 PCM 和页面动画优化版](../home/rootfs/history.md)，保留官方内核和 U-Boot，不含恢复分区。 |
 | `experimental/rootfs-phase4/update.upt` | [60 fps 目标帧调度版](../home/rootfs/history.md)，保留官方内核和 U-Boot，不含恢复分区。 |
 | `experimental/rootfs-phase5/update.upt` | [独立 RootFS 实验版](../home/rootfs/README.md)，新编译 BusyBox 和播放器，保留官方内核和 U-Boot，不含恢复分区。 |
+| `experimental/rootfs-phase6/update.upt` | [LCD 帧调度与诊断版](../home/rootfs/README.md)，保留官方内核和 U-Boot，不含恢复分区。 |
 
 **测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。各目录的文件同名，不要混放。
 

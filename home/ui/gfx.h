@@ -54,6 +54,8 @@ struct mask*glyph(u32 cp,int sz,int phase,int bold); struct mask*icon_mask(int i
 /* screen.c */
 int  scr_begin(int*index,u32**base);              /* a free buffer; 0: no screen now */
 void scr_flip(void);
+void scr_frame_start(u32 now,int bt);
+u32 scr_deadline(u32 due);
 /* The buffer through the cache, for frames that change much of it: three times as fast, but the caches have to be written back before the panel gets the picture (scr_flip sees
  * to it, that takes most of a millisecond). Gives o back when the kernel is not prepared for it. LINE_: the 32 bytes at d are about to be written completely: they need not be
  * read from the memory first */
