@@ -1,0 +1,2 @@
+cd /home/claude/bt5/apd; FF=/home/claude/bt5/ff; for f in apd card dec md5 scan; do mmcc -std=gnu11 -D_GNU_SOURCE -O2 -Wall -Wno-misleading-indentation -Wno-unused-function -ffunction-sections -fdata-sections -I$FF/include -c $f.c -o $f.o || exit 1; done
+mmcc -static -Wl,--gc-sections -o apd apd.o card.o dec.o md5.o scan.o -L$FF/lib -lavformat -lavcodec -lswresample -lavutil -lm -lpthread && mipsel-linux-gnu-strip apd && ls -l apd

@@ -12,8 +12,6 @@ typedef unsigned long long u64; typedef long long i64;
 #define MIN(a,b) ((a)<(b)?(a):(b))
 #define MAX(a,b) ((a)>(b)?(a):(b))
 #define CLAMP(v,a,b) ((v)<(a)?(a):(v)>(b)?(b):(v))
-/* a function of the player at a fixed address */
-#define CALL(a,r,...) ((r(*)(__VA_ARGS__))(a))
 /* raw system calls: result or -errno, whatever C library is on the device */
 long rsc(long n,long a,long b,long c,long d,long e,long f);
 #define S0(n) rsc(n,0,0,0,0,0,0)
@@ -33,8 +31,7 @@ static inline int k_lstat(const char*p,struct kst*s){ return S2(4214,p,s); }
 static inline int k_unlink(const char*p){ return S1(4010,p); }
 static inline int k_rename(const char*a,const char*b){ return S2(4038,a,b); }
 static inline void*k_map(int f,u32 n){ long p=rsc(4210,0,n,1,2,f,0); return p<0&&p>-4096?0:(void*)p; }
-u32 usnow(void),msnow(void); void nap(int ms); int slurp(const char*p,char*b,int n);
+u32 usnow(void),msnow(void); void nap(int ms); int slurp(const char*p,char*b,int n); int spit(const char*p,const char*b,int n);      /* spit: a small file, whole or not at all */
 int spawn(void*(*f)(void*),void*a);
-extern int mprotect(void*,size_t,int);
-/* write code or data of the player */
-int poke_open(u32 a,u32 n); void poke_close(u32 a,u32 n); void poke_seal(void); void poke(u32 a,u32 v); void poke_jump(u32 at,const void*to);
+/* programs: without waiting (gives the number of the process), or until it has ended (gives its result) */
+int run_go(const char*const*v),run_wait(const char*const*v); void run_reap(void); int run_alive(int pid);

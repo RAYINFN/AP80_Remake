@@ -1,0 +1,8 @@
+Parts by others that are linked into apd and apbt. Everything else in this folder is under the licence of the repository.
+
+FFmpeg n7.1            https://github.com/FFmpeg/FFmpeg     LGPL 2.1 or later   decoders, SBC / aptX / aptX HD; fetched by deps.sh, options in ff.sh, unchanged.
+                       The object files of apd and apbt can be made with mk.sh and linked with another version of the library.
+fdk-aac                https://github.com/mstorsjo/fdk-aac  Fraunhofer FDK AAC licence   AAC encoder; fetched by deps.sh, unchanged
+libldacdec             https://github.com/hegdi/libldacdec  MIT (ldac/LICENSE)   LDAC decoder; changed (speed, 32 bit output)
+libldac 2.0.2.3        Android Open Source Project, Sony    Apache 2.0 (ldacenc/x/LICENSE, NOTICE)   LDAC encoder
+musl 1.2.6             https://musl.libc.org                MIT   C library

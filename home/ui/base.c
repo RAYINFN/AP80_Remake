@@ -7,10 +7,13 @@ u32 msnow(void){ long t[2]; S2(4263,1,t); return (u32)t[0]*1000u+t[1]/1000000; }
 int slurp(const char*p,char*b,int n){ *b=0; int f=k_open(p,0,0); if(f<0) return -1; int k=0,r; while(k<n-1&&(r=k_read(f,b+k,n-1-k))>0) k+=r; k_close(f); b[k]=0; return k; }
 extern int pthread_create(void*,const void*,void*(*)(void*),void*),pthread_detach(unsigned long);
 int spawn(void*(*f)(void*),void*a){ unsigned long t; if(pthread_create(&t,0,f,a)) return -1; pthread_detach(t); return 0; }
-#define PG(a) ((a)&~4095u)
-static u32 pg_[80]; static int npg;               /* pages that are writable now */
-int poke_open(u32 a,u32 n){ for(u32 p=PG(a);p<a+n;p+=4096){ int k=0; while(k<npg&&pg_[k]!=p) k++; if(k<npg) continue; if(npg==COUNT(pg_)||mprotect((void*)p,4096,7)) return -1; pg_[npg++]=p; } return 0; }
-void poke_close(u32 a,u32 n){ S3(4147,a,n,3); }
-void poke_seal(void){ for(int k=0;k<npg;k++) mprotect((void*)pg_[k],4096,5); npg=0; }
-void poke(u32 a,u32 v){ *(volatile u32*)a=v; }
-void poke_jump(u32 a,const void*to){ u32 f=(u32)to; poke(a,0x3c190000|f>>16); poke(a+4,0x37390000|(f&0xffff)); poke(a+8,0x03200008); poke(a+12,0); S3(4147,a,16,3); }
+int spit(const char*p,const char*b,int n){ char t[300]; snprintf(t,300,"%s.new",p); int f=k_open(t,1|0x100|0x200,0644); if(f<0) return f; int k=0,r=0; while(k<n&&(r=k_write(f,b+k,n-k))>0) k+=r; if(k==n) r=S1(4118,f); else r=r<0?r:-28; k_close(f); if(r>=0) r=k_rename(t,p); if(r<0) k_unlink(t); return r<0?r:0; }
+/* ---- other programs ---- they get nothing of this one: no open files, no protection against the lack of memory */
+#include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
+extern char**environ; static int kids[32]; static int start(const char*const*v){ int p=vfork(); if(p) return p; S0(4066); for(int i=3;i<200;i++) k_close(i); int f=k_open("/proc/self/oom_score_adj",1,0); if(f>=0){ k_write(f,"0",1); k_close(f); } S3(4097,0,0,0); execve(v[0],(char*const*)v,environ); _exit(127); }
+int run_go(const char*const*v){ int p=start(v); if(p>0) for(int i=0;i<32;i++) if(!kids[i]){ kids[i]=p; break; } return p; }
+int run_wait(const char*const*v){ int p=start(v),s=0; if(p<0) return -1; while(waitpid(p,&s,0)<0) if(S2(4037,p,0)<0) return 0; return WIFEXITED(s)?WEXITSTATUS(s):128; }
+void run_reap(void){ for(int i=0;i<32;i++) if(kids[i]&&waitpid(kids[i],0,WNOHANG)) kids[i]=0; }
+int run_alive(int pid){ run_reap(); for(int i=0;i<32;i++) if(kids[i]==pid&&pid>0) return 1; return 0; }

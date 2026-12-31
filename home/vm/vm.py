@@ -34,7 +34,7 @@ class VM:
         m=np.frombuffer(b[691200*h:691200*(h+1)],'u1').reshape(360,480,4)[::-1,:,2::-1]; Image.fromarray(m.transpose(1,0,2)).save('/tmp/wd/%s.png'%n); return g
     def mi(s): return {k:int(v) for k,v in re.findall(r'(\w+)(?:\(\w+\))?:\s+(\d+)',s.sh('cat /proc/meminfo'))}
     def mem(s,tag=''):
-        m=s.mi(); p=s.sh('pidof hiby_player').split(); r=s.sh('cat /proc/%s/smaps_rollup /proc/%s/status'%(p[0],p[0])) if p else ''; g=lambda k:int((re.findall(k+r':\s+(\d+)',r) or [0])[0])
+        m=s.mi(); p=s.sh('pidof ap80').split(); r=s.sh('cat /proc/%s/smaps_rollup /proc/%s/status'%(p[0],p[0])) if p else ''; g=lambda k:int((re.findall(k+r':\s+(\d+)',r) or [0])[0])
         print('%-26s total %d free %d avail %d cached %d shmem %d slab %d | player rss %d anon %d peak %d'%(tag,m['MemTotal'],m['MemFree'],m['MemAvailable'],m['Cached']+m['Buffers'],m['Shmem'],m['Slab'],g('Rss'),g('Anonymous'),g('VmHWM')),flush=True); return m
     def waitup(s,sec=120):
         t=time.time(); 
@@ -58,6 +58,6 @@ GG='/sys/class/android_usb/android0'
 def fakesys(v):
     print(v.sh('mkdir -p /tmp/sysr; mount --move /sys /tmp/sysr 2>&1 || mount -t sysfs s /tmp/sysr; mount -t tmpfs none /sys 2>&1; cd /tmp/sysr; for i in *; do [ $i = class ] || ln -s /tmp/sysr/$i /sys/$i; done; mkdir -p /sys/class; for i in class/*; do ln -s /tmp/sysr/$i /sys/$i; done; G=%s; mkdir -p $G/f_mass_storage/lun $G/f_mass_storage/lun1; for f in functions enable idVendor idProduct bDeviceClass bDeviceSubClass bDeviceProtocol f_acm/instances MaxPower iManufacturer iProduct iSerial; do mkdir -p $(dirname $G/$f); echo > $G/$f; done; echo DISCONNECTED > $G/state; echo > $G/f_mass_storage/lun/file; echo > $G/f_mass_storage/lun1/file; echo mass_storage > $G/functions; ls /sys/class | wc -l; cat $G/state'%GG))
 def battery(v): v.sh('P=/sys/class/power_supply/battery; rm -f /sys/class/power_supply; mkdir -p $P; echo Battery > $P/type; echo 86 > $P/capacity; echo Discharging > $P/status; echo 3980000 > $P/voltage_now; echo 1 > $P/present')
-def first(v): v.tap(180,430,2); v.tap(180,212,2); v.tap(180,437,3); v.tap(180,430,3)      # the guide of the first start
+def first(v): v.tap(180,430,2); v.tap(100,210,2); v.tap(180,440,2); v.tap(180,440,3)      # the guide of the first start
 def log(n=40):
     b=open(V+'con.log','rb').read(); return re.sub(r'(?:@A *~ *z)+','',''.join(chr(c) for c in b if c in(9,10) or 32<=c<127)).split('\n')[-n:]

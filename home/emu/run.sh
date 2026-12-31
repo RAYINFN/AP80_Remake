@@ -1,3 +1,4 @@
-# run.sh SCRIPT SECONDS [orig]: starts the player in its own name spaces and lets SCRIPT.py use it. Pictures: /tmp/wd, log of the player: /tmp/p.log
-cd /home/claude/emu || exit 1; F="/usr/lib/snd.so /usr/lib/uev.so /usr/lib/libfbfast.so /usr/lib/shim.so"; B=:; [ "$3" = orig ] && { F="/usr/lib/snd.so /usr/lib/uev.so /usr/lib/shim.so"; B="mount --bind /simo /simt"; }
-FBFL="$F" timeout -s KILL $(($2+60)) unshare -mpfniu --kill-child --propagation private bash -c "$B; exec bash session.sh $2 $PWD/$1.py" 2>&1 | grep --line-buffered -avE "Killed|cp:" | cat -v -u
+# run.sh SECS COMMAND...: in the tree, with nothing of this machine: own processes, own mounts, no rights
+[ "$1" = in ] || exec timeout -s KILL $(($1+20)) unshare -mpfniu --kill-child --propagation private bash $0 in "$@"
+shift; T=$1; shift; S=/s4; mount -t proc proc $S/proc; mount -t tmpfs none $S/sys; for d in tmp data; do mkdir -p /tmp/s4/$d; mount --bind /tmp/s4/$d $S/$d; done; mount -t tmpfs none $S/mnt/sd_0; cp -r /tmp/s4/mnt/sd_0/. $S/mnt/sd_0/; mount -t tmpfs none $S/dev -o mode=755; mknod -m 666 $S/dev/null c 1 3; mknod -m 666 $S/dev/urandom c 1 9
+cd /; exec timeout -s KILL $T setpriv --bounding-set -sys_boot,-sys_admin,-sys_time,-sys_rawio,-sys_module,-mknod,-net_admin --inh-caps -all chroot $S /bin/busybox env -i QEMU_CPU=XBurstR2 APD_FAKE=1 PATH=/bin:/sbin:/usr/bin:/usr/sbin "$@"

@@ -7,8 +7,10 @@ void home_wall(int x,int dim); extern int wall_ver;
 /* what is playing, for the shell */
 struct song{ int has,play,pos,dur,bt; const char*t,*a; const struct image*cover; }; void song_now(struct song*s); void song_cmd(int c);      /* 0 play/pause, 1 next, -1 previous */
 void song_open(void); void song_pass(void);
-void settings_play(void),eq_open(void),mseb_open(void);
-void book_read(const u16*path);      /* path of the player: a:\\... */
-void guest_pass(void); int lang_first(void);      /* the question for the language at the very first start; 1 while it is there */
+void settings_play(void),eq_open(void);
+void book_read(const char*path); void book_keep(void);      /* keep: the place in the open book is written down */
+int radio_khz(void); void radio_cmd(int d);      /* -1, 1 the next station; 0 off */
+void first_pass(void);      /* the guide at the very first start */
+void player_shut(void),song_away(void),song_again(void);      /* no file of the card is open any more / it is there again */
 void files_pick(void);      /* choose a picture for the wallpaper */
-extern const char*const lang_z[12]; int lang_code(int i),lang_now(void);
+extern const char*const lang_z[2];

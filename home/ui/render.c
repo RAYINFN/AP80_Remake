@@ -111,6 +111,9 @@ static void d_image(const struct cmd*c){ const struct image*im=c->p; int x0=MAX(
         if(one){ int sy=(int)c->f[1]+y-c->y,sx=(int)c->f[0]+x0-c->x; if(im->fmt==IM_565){ const u16*s=(const u16*)im->px+sy*im->stride+sx; if(!hi5[255]) tab5(); for(int i=0;i<n;i++){ u32 v=s[i]; row[i]=hi5[v>>8]|lo5[v&255]; } } else if(im->fmt==IM_A8){ const u8*s=(const u8*)im->px+sy*im->stride+sx; for(int i=0;i<n;i++) row[i]=(u32)s[i]<<24|(c->c0&0xffffff); } else memcpy(row,(const u32*)im->px+sy*im->stride+sx,n*4); }
         else { int fy=(int)(c->f[1]*65536)+(y-c->y)*uy+uy/2-32768; if(fy<0) fy=0; int y_=fy>>16,yn=y_+1; u32 wy=fy>>12&15; if(y_>=im->h-1) y_=yn=im->h-1; int fx=(int)(c->f[0]*65536)+(x0-c->x)*ux+ux/2-32768;
             if(im->fmt==IM_A8){ const u8*p=(const u8*)im->px+y_*im->stride,*q=(const u8*)im->px+yn*im->stride; for(int i=0;i<n;i++,fx+=ux){ int f=fx<0?0:fx,a=f>>16,b=a+1; u32 wx=f>>12&15; if(a>=im->w-1) a=b=im->w-1; u32 v=((p[a]*(16-wx)+p[b]*wx)*(16-wy)+(q[a]*(16-wx)+q[b]*wx)*wy)>>8; row[i]=v<<24|(c->c0&0xffffff); } }
+            else if(im->fmt==IM_565){ if(!hi5[255]) tab5(); const u16*p=(const u16*)im->px+y_*im->stride,*q=(const u16*)im->px+yn*im->stride; int la=-1; u32 pa=0,pb=0,qa=0,qb=0;
+#define X5(v) (hi5[(v)>>8]|lo5[(v)&255])
+                for(int i=0;i<n;i++,fx+=ux){ int f=fx<0?0:fx,a=f>>16,b=a+1; u32 wx=f>>12&15; if(a>=im->w-1) a=b=im->w-1; if(a!=la){ if(a==la+1&&la>=0&&b!=a){ pa=pb; qa=qb; } else { pa=X5(p[a]); qa=X5(q[a]); } pb=X5(p[b]); qb=X5(q[b]); la=a; } row[i]=bil(pa,pb,qa,qb,wx,wy); } }
             else { const u32*p=(const u32*)im->px+y_*im->stride,*q=(const u32*)im->px+yn*im->stride; for(int i=0;i<n;i++,fx+=ux){ int f=fx<0?0:fx,a=f>>16,b=a+1; u32 wx=f>>12&15; if(a>=im->w-1) a=b=im->w-1; row[i]=bil(p[a],p[b],q[a],q[b],wx,wy); } } }
         if(solid) continue; if(rgb&&!el&&!er){ u32 z=256-ga; for(int i=0;i<n;i++){ u32 p=d[x0+i],q=row[i]; d[x0+i]=((((q&0xff00ff)*ga+(p&0xff00ff)*z)>>8)&0xff00ff)|((((q&0xff00)*ga+(p&0xff00)*z)>>8)&0xff00); } continue; }
         for(int i=0;i<n;i++){ int x=x0+i; u32 a=rgb?256:up(row[i]>>24); a=a*ga>>8; int k=x-c->x; if(el&&k<r) a=a*up(el[k])>>8; k=c->x+c->w-1-x; if(er&&k<r) a=a*up(er[k])>>8; if(a>=256) d[x]=row[i]&0xffffff; else if(a) d[x]=mix(d[x],row[i],a); } } }
@@ -121,7 +124,7 @@ static void paint(int t){ ox=t%NX*TW; oy=t/NX*TH; const struct cmd*g[4]; int k=0
         PTY switch(c->t){ case C_RECT: case C_RRECT: d_shape(c); break; case C_RING: d_ring(c); break; case C_IMAGE: d_image(c); break; case C_MASK: d_mask(c); break; case C_SHADOW: d_shadow(c); break;
             case C_GROUP: if(k<4){ memcpy(K[k],T,sizeof T); g[k++]=c; } else over++; break; case C_END: if(over) over--; else if(k) k--,d_end(g[k],k); break; } PTZ } if(first) memset(T,0,sizeof T); }
 /* to the panel: it is mounted turned by 90 degrees, a line of its memory is a column of the picture, the right-most first */
-static void send(u32*fb,int b){ for(int x=0;x<TW;x++){ int col=SW-1-ox-x; volatile u32*d=(volatile u32*)fb+(long)SH*col+oy; u32*H=seen[b][col]+(oy>>3); for(int y=0;y<TH;y+=8,d+=8,H++){ u32 a=T[y][x],c=T[y+1][x],e=T[y+2][x],f=T[y+3][x],g=T[y+4][x],i=T[y+5][x],j=T[y+6][x],l=T[y+7][x],v=hm(hm(hm(hm(hm(hm(hm(hm(1,a),c),e),f),g),i),j),l); v+=!v; if(*H==v) continue; *H=v; PN2
+static void send(u32*fb,int b){ for(int x=0;x<TW;x++){ int col=SW-1-ox-x; volatile u32*d=(volatile u32*)fb+(long)SH*col+oy; u32*H=seen[b][col]+(oy>>3); for(int y=0;y<TH;y+=8,d+=8,H++){ u32 a=T[y][x],c=T[y+1][x],e=T[y+2][x],f=T[y+3][x],g=T[y+4][x],i=T[y+5][x],j=T[y+6][x],l=T[y+7][x],v=hm(hm(hm(hm(hm(hm(hm(hm(1,a),c),e),f),g),i),j),l); v+=!v; if(*H==v) continue; *H=v; PN2 if(scr_q) LINE_(d);
             const u32 o=0xff000000; d[0]=a|o; d[1]=c|o; d[2]=e|o; d[3]=f|o; d[4]=g|o; d[5]=i|o; d[6]=j|o; d[7]=l|o; } } }
 void r_forget(void){ memset(shown,0,sizeof shown); memset(seen,0,sizeof seen); }
 #ifdef PROF
@@ -136,14 +139,17 @@ int r_end(void){ while(gd) r_pop();
  p_last+=usnow()-r_t0; pn[0]++; pn[3]+=nl; if(pn[0]>=150) r_prof();
 #endif
  PT(0,bins()) int f=scr_front(),same=f>=0; for(int t=0;t<NX*NY;t++) if(!B[t].h) B[t].h=1; if(same) for(int t=0;t<NX*NY&&same;t++) same=shown[f][t]==B[t].h; r_drawn=0; if(same) return 0;
-    int b; u32*fb; if(!scr_begin(&b,&fb)) return 0; for(int t=0;t<NX*NY;t++) if(shown[b][t]!=B[t].h){ PT(1,paint(t)) PT(2,send(fb,b)) shown[b][t]=B[t].h; r_drawn++; }
+    int b; u32*fb; if(!scr_begin(&b,&fb)) return 0; { int n=0; for(int t=0;t<NX*NY;t++) n+=shown[b][t]!=B[t].h; if(n>=32) fb=scr_quick(b,fb); } for(int t=0;t<NX*NY;t++) if(shown[b][t]!=B[t].h){ PT(1,paint(t)) PT(2,send(fb,b)) shown[b][t]=B[t].h; r_drawn++; }
 #ifdef PROF
  pn[1]+=r_drawn;
 #endif
  PT(3,scr_flip()) return 1; }
 /* a picture of a display list for the movements of pages (movie.c): turned like the memory of the panel, with the check sums of its tiles */
-struct pic*r_pic(void(*draw)(void)){ struct pic*q=malloc(sizeof *q); u32*p=malloc(SW*SH*4); if(!q||!p){ free(q); free(p); return 0; } r_begin(); draw(); while(gd) r_pop(); bins();
-    for(int t=0;t<NX*NY;t++){ paint(t); q->h[t]=B[t].h?B[t].h:1; for(int x=0;x<TW;x++){ u32*d=p+(long)SH*(SW-1-ox-x)+oy; for(int y=0;y<TH;y+=4){ d[y]=T[y][x]|0xff000000; d[y+1]=T[y+1][x]|0xff000000; d[y+2]=T[y+2][x]|0xff000000; d[y+3]=T[y+3][x]|0xff000000; } } } q->px=p; return q; }
-void r_picfree(struct pic*q){ if(q){ free(q->px); free(q); } }
+struct pic*r_pic(void(*draw)(void)){ struct pic*q=malloc(sizeof *q); char*m=malloc(SW*SH*4+32); if(!q||!m){ free(q); free(m); return 0; } u32*p=(u32*)(((unsigned long)m+31)&~31ul); q->base=m; r_begin(); draw(); while(gd) r_pop(); bins();
+    for(int t=0;t<NX*NY;t++){ paint(t); q->h[t]=B[t].h?B[t].h:1; for(int x=0;x<TW;x++){ u32*d=p+(long)SH*(SW-1-ox-x)+oy; for(int y=0;y<TH;y+=4){ if(!(y&4)) LINE_(d+y); d[y]=T[y][x]|0xff000000; d[y+1]=T[y+1][x]|0xff000000; d[y+2]=T[y+2][x]|0xff000000; d[y+3]=T[y+3][x]|0xff000000; } } } q->px=p; return q; }
+/* what draw() shows in the first and in the last row of tiles, over a ground of one colour: o has 2 * TH lines of SW */
+void r_strips(void(*draw)(void),u32 bg,u32*o){ r_begin(); r_rect(0,0,SW,SH,bg); draw(); while(gd) r_pop(); bins(); for(int k=0;k<2;k++) for(int i=0;i<NX;i++){ paint(k?NX*(NY-1)+i:i); for(int y=0;y<TH;y++) memcpy(o+(k*TH+y)*SW+i*TW,T[y],TW*4); } }
+void r_known_mid(int b,const struct pic*q){ r_known(b,q); for(int i=0;i<NX;i++) shown[b&1][i]=shown[b&1][NX*(NY-1)+i]=0; }      /* except for these two rows */
+void r_picfree(struct pic*q){ if(q){ free(q->base); free(q); } }
 int r_holds(int b,const struct pic*q){ return !memcmp(shown[b&1],q->h,sizeof q->h); }
 void r_known(int b,const struct pic*q){ if(q) memcpy(shown[b&1],q->h,sizeof q->h); else memset(shown[b&1],0,sizeof shown[0]); memset(seen[b&1],0,sizeof seen[0]); }

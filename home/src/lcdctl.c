@@ -1,6 +1,7 @@
 /* lcdctl: AP80 LCD runtime fixes. Nothing on flash is modified; every patch is verified against the known kernel first.
  *  lcdctl kernel          GET_EMPTY_BUF waits with usleep_range(500,1000) instead of msleep(2) (10-20 ms at HZ=100)
  *  lcdctl touch           touch drivers read the finger at once instead of 30 ms later
+ *  lcdctl fast            the call that sends a picture (START_DMA) writes back both caches first when its argument is 0x46415354
  *  lcdctl spin            shutdown screen
  *  lcdctl set MAD LINE    panel address mode (36h) + TE line (44h), re-init, verify TE, roll back on failure
  *  lcdctl probe SEC       timing diagnostics */
@@ -46,6 +47,22 @@ static int tpatch(u32 a,const u32*o,int n,int at,const char*nm){ volatile u32*p=
 static int touch(void){
     static const u32 ft[]={0x904261c4,0x8e110078,0x14400002,0x2404000a,0x2404001e,0x0c00f7cf,0x00000000,0x00403821,0x24040001,0x02202821,0x0c01447d,0x26060044}, gt[]={0x8c51a8b4,0x0c00f7cf,0x2404001e,0x00403821,0x24040001,0x02202821,0x0c01447d,0x26060050,0x10000004};
     return tpatch(0x802e29c4,ft,sizeof ft/4,4,"ft6x06")|tpatch(0x802de29c,gt,sizeof gt/4,2,"gt9xx"); }
+/* ---- the screen buffers through the cache (ui/screen.c). The 16 words go where the handler of /proc/jz/ddr/ddr_monitor3 was, which nobody uses; the
+ * mutex_lock of START_DMA is called from there. ---- */
+static int same(const char*n,u32 a,const u32*o,int k){ volatile u32*p=pm(a); if(!p) return 0; for(int i=0;i<k;i++) if(p[i]!=o[i]){ printf("quick screen: %s, word %d is %08x, expected %08x\n",n,i,p[i],o[i]); return 0; } return 1; }
+static int fast(void){
+    static const u32 o[16]={0x27bdffc8,0xafb1001c,0x3c118057,0x8e22210c,0xafb40028,0xafb30024,0xafbf0034,0xafb60030,0xafb5002c,0xafb20020,0xafb00018,0x3c14804d,0x14400010,0x3c138057,0x3c02b34f,0x24100001};
+    /* mutex_lock; if the argument is the number: dma_cache_wback_inv(0x82200000, 0x150000), which is what the kernel itself does before a device reads its memory */
+    static const u32 w[16]={0x27bdffe0,0xafbf001c,0xafa60018,0x0c0f7057,0x00000000,0x8fa60018,0x3c034641,0x34635354,0x14c30004,0x3c048220,0x0c009be1,0x3c050015,0x0000000f,0x8fbf001c,0x03e00008,0x27bd0020};
+    static const u32 fn[12]={0x27bdffe0,0xafb10018,0xafb00014,0xafbf001c,0x00808821,0x00a08021,0x2ca20001,0x00020336,0x8f820014,0x24420001,0xaf820014,0x3c02804c}, site[4]={0x26310144,0x0c0f7057,0x02202021,0x3c02805a}, ptr=0x80026f84u;
+    volatile u32*p=pm(0x13d28u),*c=pm(0x206b78u),*q=pm(0x572000u),*z=pm(0x4c4640u),*b=pm(0x4cdb14u); if(!p||!c||!q||!z||!b) return 1;
+    printf("caches: dma %08x, first %08x, second %08x, sizes %x %x, board %08x\n",q[0x71c/4],q[0x7a4/4],q[0x7b8/4],z[0],z[0x108/4],b[0]);
+    int sn=c[1]==0x0c004f4a; for(int i=0;i<16&&sn;i++) if(p[i]!=w[i]) sn=0; if(sn){ puts("quick screen already active"); return 0; }
+    if(!same("free place",0x13d28u,o,16)||!same("call",0x206b78u,site,4)||!same("routine",0x26f84u,fn,12)||!same("pointer",0x57271cu,&ptr,1)){ puts("quick screen: kernel mismatch, unchanged"); return 1; }
+    for(int i=0;i<16;i++) p[i]=w[i];
+    if(syscall(4147,(void*)p,64,3)!=0){ for(int i=0;i<16;i++) p[i]=o[i]; syscall(4147,(void*)p,64,3); puts("cacheflush failed, restored"); return 1; }
+    c[1]=0x0c004f4a; if(syscall(4147,(void*)(c+1),4,3)!=0){ c[1]=0x0c0f7057; syscall(4147,(void*)(c+1),4,3); puts("cacheflush failed, restored"); return 1; }
+    puts("quick screen active"); return 0; }
 /* ---- panel ---- */
 static u32 fbhalf(void); static int fb=-1; static u32*fbm; static volatile u32*t44,*t36;
 static int popen_(void){
@@ -104,6 +121,7 @@ static int spin(void){ signal(SIGTERM,onterm); signal(SIGHUP,SIG_IGN); signal(SI
         flip(); if(tt&&t-tt>1000000) for(;;) pause(); usleep(4000); } }
 int main(int c,char**v){ setvbuf(stdout,0,_IOLBF,0);
     if(c==2&&!strcmp(v[1],"kernel")) return kpatch();
+    if(c==2&&!strcmp(v[1],"fast")) return fast();
     if(c==2&&!strcmp(v[1],"spin")) return spin();
     if(c==2&&!strcmp(v[1],"touch")) return touch();
     if(c==4&&!strcmp(v[1],"set")){ int m=atoi(v[2]),l=atoi(v[3]); if(m<0||m>255||l<0||l>=360) return 2; return set(m,l); }

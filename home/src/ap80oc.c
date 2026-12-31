@@ -1,5 +1,5 @@
 /* ap80oc: CPU speed of the Hidizs AP80 (Ingenic X1000E). The boot loader is not touched: a restart always begins at 1008 MHz.
- *  ap80oc perf on|off        performance mode, for the settings page: 1200 MHz after a short check; the answer is in /tmp/perf.res
+ *  ap80oc perf on|off        performance mode, for the settings page: 1200 MHz, 1200 mV after a short check; the answer is in /tmp/perf.res
  *  ap80oc perf boot|stop     at the start and at the end of the system (init.d/S90_perf); perf check: after a sleep
  *  ap80oc info               clocks, core voltage, delay value (changes nothing)
  *  ap80oc set MHZ [MV]       one speed, 600..1416 in steps of 24; MV 1175..1250 (default: left as it is)
@@ -120,14 +120,15 @@ static void info(void){ int t=temp(); say("CPU %d MHz, L2 %d MHz, bus PLL %d MHz
 #define PFD "/data/ap80_perf"
 #endif
 #define PERF 1200
+#define PERFMV 1200          /* at 1175 mV it was not stable in daily use */
 static int put(const char*n,const char*t){ int f=open(n,O_WRONLY|O_CREAT|O_TRUNC,0644); if(f<0) return 1; int l=strlen(t),r=write(f,t,l)!=l||fsync(f); close(f); return r; }
 static int perf(const char*c){
     if(!strcmp(c,"boot")){ if(access(PFD,F_OK)) return 0; if(!access(PFD "_try",F_OK)){ unlink(PFD); unlink(PFD "_try"); put(PFD "_off","1\n"); sync(); say("the last start did not get through, performance mode is off\n"); return 1; }
-        if(put(PFD "_try","1\n")) return 1; sync(); if(setf(PERF,BASEMV)) return 1; for(int i=0;i<60&&!stop_;i++) sleep(1); if(!stop_){ unlink(PFD "_try"); sync(); } return 0; }
-    if(!strcmp(c,"stop")){ if(!access(PFD "_try",F_OK)) unlink(PFD "_try"); int r=mhz()!=STOCK?setf(STOCK,BASEMV):0; sync(); return r; }
-    if(!strcmp(c,"check")) return !access(PFD,F_OK)&&mhz()!=PERF?setf(PERF,BASEMV):0;
-    int r=1; if(!strcmp(c,"off")){ unlink(PFD); unlink(PFD "_try"); r=mhz()!=STOCK?setf(STOCK,BASEMV):0; sync(); }
-    if(!strcmp(c,"on")){ if(mhz()!=STOCK&&setf(STOCK,BASEMV)) r=1; else if(refs()) say("not stable at 1008 MHz\n"); else { sync(); r=setf(PERF,BASEMV)||check(4)||mhz()!=PERF||put(PFD,"1200 1175\n"); if(r){ unlink(PFD); setf(STOCK,BASEMV); } else unlink(PFD "_off"); sync(); } }
+        if(put(PFD "_try","1\n")) return 1; sync(); if(setf(PERF,PERFMV)) return 1; for(int i=0;i<60&&!stop_;i++) sleep(1); if(!stop_){ unlink(PFD "_try"); sync(); } return 0; }
+    if(!strcmp(c,"stop")){ if(!access(PFD "_try",F_OK)) unlink(PFD "_try"); int r=mhz()!=STOCK||mv()!=BASEMV?setf(STOCK,BASEMV):0; sync(); return r; }
+    if(!strcmp(c,"check")) return !access(PFD,F_OK)&&(mhz()!=PERF||mv()!=PERFMV)?setf(PERF,PERFMV):0;
+    int r=1; if(!strcmp(c,"off")){ unlink(PFD); unlink(PFD "_try"); r=mhz()!=STOCK||mv()!=BASEMV?setf(STOCK,BASEMV):0; sync(); }
+    if(!strcmp(c,"on")){ if(mhz()!=STOCK&&setf(STOCK,BASEMV)) r=1; else if(refs()) say("not stable at 1008 MHz\n"); else { sync(); r=setf(PERF,PERFMV)||check(4)||mhz()!=PERF||mv()!=PERFMV||put(PFD,"1200 1200\n"); if(r){ unlink(PFD); setf(STOCK,BASEMV); } else unlink(PFD "_off"); sync(); } }
     put("/tmp/perf.tmp",r?"failed\n":"ok\n"); rename("/tmp/perf.tmp","/tmp/perf.res"); return r; }
 static void onsig(int s){ (void)s; stop_=1; }
 int main(int n,char**a){ const char*c=n>1?a[1]:"";

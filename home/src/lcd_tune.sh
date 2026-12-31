@@ -1,5 +1,5 @@
 #!/bin/sh
-# LCD smoothness / anti-tearing setup, runs before hiby_player. SD card root, all optional:
+# LCD smoothness / anti-tearing setup, runs before the interface. SD card root, all optional:
 #   lcd_line.txt  panel sync line 0..359 (default 185, 0 = stock)
 #   lcd_sync.txt  strict mode: never draw while a frame is being sent (steadier, lower frame rate)
 #   te_test.txt   write timing diagnostics to te_result.txt
@@ -17,7 +17,18 @@ echo "line $LINE sync $SYNC" >$OUT
 /usr/bin/lcdctl kernel >>$OUT 2>&1
 /usr/bin/lcdctl touch >>$OUT 2>&1
 /usr/bin/lcdctl set 0 $LINE >>$OUT 2>&1
-echo "FBPRE=/usr/lib/libfbfast.so; export FBSYNC=$SYNC" >/tmp/lcd_env
+# The quick way to the screen needs a change in the kernel's memory. If the first start with it does not get through, it is not used again.
+#   lcd_slow.txt on the SD card: without it
+F=/data/ap80_fast
+if [ -f $SD/lcd_slow.txt ] || [ -f ${F}_bad ]; then
+    echo "quick screen off" >>$OUT
+elif [ -f ${F}_try ]; then
+    mv ${F}_try ${F}_bad; sync
+    echo "quick screen did not get through, off" >>$OUT
+else
+    [ -f ${F}_ok ] || { echo 1 >${F}_try; sync; }
+    /usr/bin/lcdctl fast >>$OUT 2>&1 || rm -f ${F}_try
+fi
 if [ -f $SD/te_test.txt ]; then
     ( sleep 25; for i in 1 2 3; do /usr/bin/lcdctl probe 5 >>$OUT 2>&1; sleep 3; done; cp $OUT $SD/te_result.txt; sync ) &
 fi

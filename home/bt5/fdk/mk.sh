@@ -1,0 +1,3 @@
+cd /home/claude/bt5/fdk; B=../src/mstorsjo_fdk-aac/cpp
+I=""; for d in libAACdec libAACenc libArithCoding libDRCdec libMpegTPDec libMpegTPEnc libFDK libSBRdec libSBRenc libPCMutils libSYS libSACdec libSACenc; do I="$I -I$B/$d/include"; done
+ls $B/libAACenc/src/*.cpp $B/libMpegTPEnc/src/*.cpp $B/libFDK/src/*.cpp $B/libSBRenc/src/*.cpp $B/libPCMutils/src/*.cpp $B/libSYS/src/*.cpp $B/libSACenc/src/*.cpp | xargs -P8 -I{} sh -c 'mipsel-linux-gnu-g++-12 -specs=/opt/musl-mipsel/lib/musl-gcc.specs -march=mips32r2 -O2 -w -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections '"$I"' -c {} -o $(basename {} .cpp).o' && mipsel-linux-gnu-ar rcs libfdkenc.a *.o && ls -la libfdkenc.a

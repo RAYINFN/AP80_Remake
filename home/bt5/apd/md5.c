@@ -1,0 +1,6 @@
+#include "ap80play.h"
+static void blk(struct md5*m,const u8*p){ static const u8 r[16]={7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21}; static u32 K[64]; if(!K[0]) for(int i=0;i<64;i++) K[i]=(u32)(i64)floor(fabs(sin(i+1.0))*4294967296.0); u32 w[16],a=m->s[0],b=m->s[1],c=m->s[2],d=m->s[3]; for(int i=0;i<16;i++) w[i]=p[4*i]|p[4*i+1]<<8|p[4*i+2]<<16|(u32)p[4*i+3]<<24;
+    for(int i=0;i<64;i++){ u32 f; int g; if(i<16){ f=(b&c)|(~b&d); g=i; } else if(i<32){ f=(d&b)|(~d&c); g=(5*i+1)&15; } else if(i<48){ f=b^c^d; g=(3*i+5)&15; } else { f=c^(b|~d); g=(7*i)&15; } f+=a+K[i]+w[g]; a=d; d=c; c=b; int s=r[(i>>4)*4+(i&3)]; b+=f<<s|f>>(32-s); } m->s[0]+=a; m->s[1]+=b; m->s[2]+=c; m->s[3]+=d; }
+void md5_init(struct md5*m){ *m=(struct md5){{0x67452301,0xefcdab89,0x98badcfe,0x10325476},0,{0}}; }
+void md5_add(struct md5*m,const void*v,size_t n){ const u8*p=v; size_t k=m->n&63; m->n+=n; if(k){ size_t q=64-k<n?64-k:n; memcpy(m->b+k,p,q); p+=q; n-=q; if(k+q<64) return; blk(m,m->b); } for(;n>=64;p+=64,n-=64) blk(m,p); memcpy(m->b,p,n); }
+void md5_end(struct md5*m,u8*o){ u64 n=m->n*8; u8 z=0x80,l[8]; md5_add(m,&z,1); z=0; while((m->n&63)!=56) md5_add(m,&z,1); for(int i=0;i<8;i++) l[i]=n>>(8*i); md5_add(m,l,8); for(int i=0;i<16;i++) o[i]=m->s[i>>2]>>(8*(i&3)); }

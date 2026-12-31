@@ -15,6 +15,7 @@ struct dlg*dlg_cur(void){ return open_?&cur:0; } int dlg_on(void){ return open_;
 static void answer(int id){ if(cur.fn) cur.fn(id,&cur); ui_dirty(); }
 void dlg_gone(void){ if(!open_) sp=(struct spring){0,0,0}; }
 void dlg_ok(void){ if(open_&&cur.nb) answer(cur.b[cur.nb-1].id); }
+void dlg_off(void){ if(!open_||cur.lock) return; void(*f)(int,struct dlg*)=cur.fn; dlg_close(); if(f) f(0,&cur); }
 static const char*part(const char*s,int i,char*o){ while(i&&*s) if(*s++=='|') i--; if(!*s) return 0; int n=0; while(*s&&*s!='|'&&n<30) o[n++]=*s++; o[n]=0; return o; }
 #define IT 0x100
 #define BT 0x200
@@ -51,4 +52,4 @@ int dlg_text(char*o,int z){ return ime_get(o,z); }
 /* ---- notices ---- */
 static struct{ char s[300]; u32 t; struct spring v; int on; } N;
 void toast(const char*s){ if(!s||!*s) return; snprintf(N.s,300,"%s",s); N.t=msnow(); N.on=1; N.v.to=1; ui_dirty(); }
-void ui_notices(void){ if(N.on&&ui_now-N.t>2300){ N.on=0; N.v.to=0; } if(N.on) ui_after(2310-(int)(ui_now-N.t)); if(!spring(&N.v,16)&&!N.on) return; float v=CLAMP(N.v.v,0,1); int w=0; char b[200]; const char*s=N.s; int n=r_wrap(0,0,284,16,22,0,N.s,4,0); while(*s){ s=wrap1(b,200,s,284,16); w=MAX(w,tw(b,16)); } w=MIN(w+44,336); int h=n*22+18,y=400-h+(int)(16*(1-v)); u32 g=th->light?0xee2a3038:0xf03a424c; r_push(0,0,(int)(255*v)); r_rrect(180-w/2,y,w,h,MIN(h/2,20),ALLC,g); s=N.s; for(int i=0;i<n;i++){ s=wrap1(b,200,s,284,16); r_ctext(20,320,y+26+i*22,16,WHITE,b); } r_pop(); }
+void ui_notices(void){ if(N.on&&(int)(ui_now-N.t)>2300){ N.on=0; N.v.to=0; } if(N.on) ui_after(2310-(int)(ui_now-N.t)); if(!spring(&N.v,16)&&!N.on) return; float v=CLAMP(N.v.v,0,1); int w=0; char b[200]; const char*s=N.s; int n=r_wrap(0,0,284,16,22,0,N.s,4,0); while(*s){ s=wrap1(b,200,s,284,16); w=MAX(w,tw(b,16)); } w=MIN(w+44,336); int h=n*22+18,y=400-h+(int)(16*(1-v)); u32 g=th->light?0xee2a3038:0xf03a424c; r_push(0,0,(int)(255*v)); r_rrect(180-w/2,y,w,h,MIN(h/2,20),ALLC,g); s=N.s; for(int i=0;i<n;i++){ s=wrap1(b,200,s,284,16); r_ctext(20,320,y+26+i*22,16,WHITE,b); } r_pop(); }

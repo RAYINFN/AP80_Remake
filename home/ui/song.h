@@ -1,12 +1,14 @@
 /* the present song and what can be done with songs (song.c) */
 #pragma once
 #include "ui.h"
+#include "lib.h"
 #define CV 208
 #define TH 46
-struct now{ u16 path[262]; int has,play,bt,pic,idx,cnt,start,dur,pos,fav,rate,bits,ver,tver,tick,watch; char t[200],a[200],al[200],fmt[12]; }; extern struct now N;
+struct now{ char path[1100]; u32 a,b; int r,has,play,bt,pic,idx,cnt,dur,pos,fav,rate,bits,br,ver,tver,tick,watch; char t[200],a_[200],al[200],fmt[16]; }; extern struct now N;      /* a, b: piece of the file in ms; r: its place in the library or -1 */
 struct ln{ int t; const char*s; int h,y; }; struct words{ struct ln*l; char*b; int n,h,cur,ok,timed; struct scroll s; }; extern struct words L;
 void words_load(void); int words_now(void); void ground(int x,int y,int w,int h,int a); const struct image*song_pic(void),*song_thumb(void);
-int  pget(int id,void*b),pgi(int id),pset(int id,int v),u16eq(const u16*a,const u16*b,int n); int*N_rec(void); void bare(const u16*p,char*o,int z); void im_copy(u32*d,const int*im,int n);
-int  is_fav(void*rec); void fav_set(void*rec,int on),song_fav(void),song_refresh(void),song_seek(int ms); extern int poll_soon;
-int  play_list(const u16*path,int i,int n); void play_mode(int m);
+int  is_fav(const struct sref*s); void fav_set(const struct sref*s,int on),song_fav(void),song_seek(int ms); struct sref song_ref(void); extern int poll_soon; int song_is(const char*path,u32 a);
+int  play_list(struct list_*l,int i); void play_file(const char*path),play_mode(int m); void play_go(int i); struct list_*queue(void); extern int queue_gen;
 void player_mode(int bt);      /* a phone came or went (app_player.c) */
+/* the sound service */
+void apd(const char*f,...) __attribute__((format(printf,1,2))); int apd_up(void); void snd_volume(void),snd_eq(void),snd_all(void),song_keep(int now); extern struct aps{ int st,idx,n,ended,bad,ser,src,bt,pos,rate,src_rate,bits,br,lrc,len,dry,fm,rssi,snr,busy,at,ok,nst,sta[60],ur,ub; u32 t; char kind[16],path[1100]; } AP;

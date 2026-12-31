@@ -43,9 +43,9 @@ const char*wrap1(char*b,int z,const char*s,int w,int sz);
 void r_icon(int id,int x,int y,int sz,u32 c); void r_icon_as(int id,int base,int x,int y,int sz,u32 c);
 /* ---- the rest ---- */
 void r_forget(void);                              /* somebody else has written to the screen */
-struct pic{ u32*px; u32 h[135]; }; struct pic*r_pic(void(*draw)(void)); void r_picfree(struct pic*);   /* what draw() would show, turned like the panel */
+struct pic{ u32*px; u32 h[135]; void*base; }; struct pic*r_pic(void(*draw)(void)); void r_picfree(struct pic*);   /* what draw() would show, turned like the panel */
 int r_holds(int b,const struct pic*); void r_known(int b,const struct pic*);      /* does buffer b show this picture; it does now (0: something unknown) */
-void r_setup(void); extern int r_drawn;           /* tiles put together in the last frame */
+void r_strips(void(*draw)(void),u32 bg,u32*o); void r_known_mid(int b,const struct pic*); void r_setup(void); extern int r_drawn;           /* tiles put together in the last frame */
 const u8*r_corner(int r);
 /* glyph.c */
 struct mask{ u32 key; u32 used; s16 ox,oy; u8 w,h; s16 adv; u8*b; };
@@ -53,4 +53,13 @@ struct mask*glyph(u32 cp,int sz,int phase,int bold); struct mask*icon_mask(int i
 /* screen.c */
 int  scr_begin(int*index,u32**base);              /* a free buffer; 0: no screen now */
 void scr_flip(void);
+/* The buffer through the cache, for frames that change much of it: three times as fast, but the caches have to be written back before the panel gets the picture (scr_flip sees
+ * to it, that takes most of a millisecond). Gives o back when the kernel is not prepared for it. LINE_: the 32 bytes at d are about to be written completely: they need not be
+ * read from the memory first */
+extern int scr_q; int scr_isquick(void); u32*scr_quick(int index,u32*o);
+#ifdef LINETEST      /* finds a line that is not written completely, or read after this */
+#define LINE_(d) do{ volatile u32*l_=(volatile u32*)(d); if((unsigned long)l_&31) *(volatile int*)0=1; for(int q_=0;q_<8;q_++) l_[q_]=0xffff00ff; }while(0)
+#else
+#define LINE_(d) __asm__ volatile("pref 30,0(%0)"::"r"(d))
+#endif
 int  scr_front(void);

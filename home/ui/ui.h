@@ -19,10 +19,10 @@ int  spring(struct spring*s,float speed);         /* one step, critically damped
 static inline int dim_(float a){ return (int)(a/9+.5f)*9; }      /* darkness over the whole screen changes in steps: what does not move need not be drawn for every frame */
 float ease(float t);                              /* 0..1 -> 0..1, fast start, long end */
 /* ---- touch ---- */
-enum{ EV_TAP,EV_LONG,EV_DOWN,EV_UP,EV_DRAG,EV_PAN0,EV_PAN,EV_PAN1,EV_BACK,EV_KEY };   /* DRAG: a slider; PAN0..1: a movement nobody else wants */
+enum{ EV_TAP,EV_LONG,EV_DOWN,EV_UP,EV_DRAG,EV_PAN0,EV_PAN,EV_PAN1 };   /* DRAG: a slider; PAN0..1: a movement nobody else wants */
 struct ev{ int t,id,x,y,dx,dy; float vx,vy; int horiz; };
 typedef int evfn(void*u,struct ev*e);
-enum{ H_DRAG=1,H_LONG=2,H_QUIET=4,H_VPAN=8,H_HPAN=16 };                  /* slider / long press / no highlight / wants pans */
+enum{ H_DRAG=1,H_LONG=2,H_QUIET=4,H_VPAN=8,H_HPAN=16,H_PANONLY=256 };      /* slider / long press / no highlight / wants pans */
 void hit(int id,int x,int y,int w,int h,int flags); void hit_owner(evfn*f,void*u);
 int  hot(int id);                                 /* is it being pressed (for the present owner) */
 extern int touching;
@@ -35,6 +35,7 @@ enum{ NAV_PUSH,NAV_ZOOM,NAV_SHEET,NAV_FADE,NAV_NONE };
 struct pclass{ const char*name; int flags; void(*open)(struct page*p); void(*close)(struct page*p); void(*draw)(struct page*p); int(*event)(struct page*p,struct ev*e); void(*tick)(struct page*p); };
 struct page{ const struct pclass*c; struct page*below; int a,b; void*d; struct scroll s; int nav; float from[4]; int icon; };
 struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),nav_home(void); struct page*nav_top(void); struct page*nav_find(const struct pclass*c); int nav_moving(void); void nav_replace(const struct pclass*c,int a); void nav_from(int x,int y,int w,int h,int icon); void nav_drop(struct page*p);
+struct page*nav_has(const struct pclass*c);      /* only among the pages of the program in front */
 /* ---- controls ---- */
 enum{ HD_HOME,HD_BACK,HD_CLOSE };
 #define TOP 110                                   /* end of the head */

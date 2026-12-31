@@ -124,7 +124,8 @@ static void render(u8*out,int x0,int tw){
 }
 static void wr(void*c,void*d,int n){ if(fwrite(d,1,n,(FILE*)c)!=(size_t)n) werr=1; }
 /* wallconv -c IN OUT N: the middle of a cover as N x N pixels B G R A */
-static int square(const char*in,const char*o,int n){ FILE*f=fopen(in,"rb"); if(!f||n<16||n>512) return 1; int a=fgetc(f),b=fgetc(f); rewind(f); ORI=1; S=(a==0xff&&b==0xd8)?load_jpeg(f,&SW,&SH,&ORI):load_other(f,&SW,&SH); fclose(f); if(!S) return 1; VW=ORI>4?SH:SW; VH=ORI>4?SW:SH; double k=(double)(VW<VH?VW:VH)/n,ox=(VW-k*n)/2,oy=(VH-k*n)/2,r=k>1?k:1; if(!(f=fopen(o,"wb"))) return 1; static u8 l[512*4];
+static u8*pict(const char*path);
+static int square(const char*in,const char*o,int n,int mus){ if(n<16||n>512) return 1; FILE*f; if(mus) S=pict(in); else { if(!(f=fopen(in,"rb"))) return 1; int a=fgetc(f),b=fgetc(f); rewind(f); ORI=1; S=(a==0xff&&b==0xd8)?load_jpeg(f,&SW,&SH,&ORI):load_other(f,&SW,&SH); fclose(f); } if(!S) return 1; VW=ORI>4?SH:SW; VH=ORI>4?SW:SH; double k=(double)(VW<VH?VW:VH)/n,ox=(VW-k*n)/2,oy=(VH-k*n)/2,r=k>1?k:1; if(!(f=fopen(o,"wb"))) return 1; static u8 l[512*4];
     for(int y=0;y<n;y++){ for(int x=0;x<n;x++){ double cx=ox+(x+.5)*k,cy=oy+(y+.5)*k; int ax=(int)((cx-r/2)*256+4096)-4096,bx=(int)((cx+r/2)*256),ay=(int)((cy-r/2)*256+4096)-4096,by=(int)((cy+r/2)*256); unsigned long long t[3]={0,0,0},W=0; for(int j=ay>>8;j*256<by;j++){ int wy=(by<(j+1)*256?by:(j+1)*256)-(ay>j*256?ay:j*256),yy=j<0?0:j>=VH?VH-1:j; for(int i=ax>>8;i*256<bx;i++){ int wx=(bx<(i+1)*256?bx:(i+1)*256)-(ax>i*256?ax:i*256),xx=i<0?0:i>=VW?VW-1:i; const u8*p=px(xx,yy); unsigned w=(unsigned)wx*wy; for(int q=0;q<3;q++) t[q]+=(unsigned long long)w*p[q]; W+=w; } } if(!W) W=1; for(int q=0;q<3;q++) l[4*x+2-q]=t[q]/W; l[4*x+3]=255; } wr(f,l,n*4); }
     if(fclose(f)) werr=1; if(werr) unlink(o); return werr; }
 /* ---- wallconv -t N: small covers for the lists of the music player. A line "ID PATH" of a music file in, 8 bytes (ID, 1 found / 0 not) and N x N pixels of 16 bit out ---- */
@@ -149,7 +150,8 @@ static int screen(const char*in,const char*o,int fill){ FILE*f=fopen(in,"rb"); i
     if(fclose(f)) werr=1; if(werr) unlink(o); return werr; }
 int main(int c,char**v){
     if(c==5&&!strcmp(v[1],"-p")){ nice(5); return screen(v[2],v[3],atoi(v[4])); }
-    if(c==5&&!strcmp(v[1],"-c")) return square(v[2],v[3],atoi(v[4]));
+    if(c==5&&!strcmp(v[1],"-c")) return square(v[2],v[3],atoi(v[4]),0);
+    if(c==5&&!strcmp(v[1],"-m")){ nice(5); return square(v[2],v[3],atoi(v[4]),1); }      /* the cover of a music file */
     if(c==3&&!strcmp(v[1],"-t")) return serve(atoi(v[2]));
     if(c!=3){ fprintf(stderr,"usage: wallconv in out.565\n"); return 2; }
     FILE*f=fopen(v[1],"rb"); if(!f){ perror(v[1]); return 1; }

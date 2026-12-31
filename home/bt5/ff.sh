@@ -1,0 +1,7 @@
+#!/bin/bash
+# FFmpeg as a decoder library only (LGPL 2.1): every music format of the player and the codecs of Bluetooth
+S=/home/claude/bt5/src/ffmpeg; mkdir -p /home/claude/bt5/src/ffb2 && cd /home/claude/bt5/src/ffb2 || exit 1
+$S/configure --prefix=/home/claude/bt5/ff --enable-cross-compile --cross-prefix=mipsel-linux-gnu- --cc=mmcc --arch=mips --cpu=mips32r2 --target-os=linux --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect --disable-debug --disable-avdevice --disable-avfilter --disable-swscale --disable-mipsdsp --disable-mipsdspr2 --disable-msa --disable-mipsfpu --disable-inline-asm --enable-static --disable-shared --optflags=-O2 --disable-iconv --enable-swresample --enable-protocol=file \
+ --enable-demuxer=flac,mp3,wav,w64,aiff,aac,mov,ape,ogg,wv,asf,dsf,iff,tta,tak,caf,matroska,mpc,mpc8 --enable-parser=flac,mpegaudio,aac,opus,vorbis,tak \
+ --enable-decoder=flac,mp3float,aac,aac_latm,alac,ape,vorbis,opus,wavpack,wmav1,wmav2,wmapro,wmalossless,tta,tak,mpc7,mpc8,dsd_lsbf,dsd_msbf,dsd_lsbf_planar,dsd_msbf_planar,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f64le,pcm_u8,pcm_s8,sbc,aptx,aptx_hd --enable-encoder=sbc,aptx,aptx_hd >/tmp/ff.cfg 2>&1 || { tail -5 /tmp/ff.cfg; exit 1; }
+make -j8 >/tmp/ff.log 2>&1; make install >/dev/null 2>&1; grep -m3 -i "error:" /tmp/ff.log | cut -c1-200; ls -l /home/claude/bt5/ff/lib/*.a | awk '{print $5,$9}'
