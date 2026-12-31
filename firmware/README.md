@@ -1,5 +1,7 @@
 # 初代 Hidizs AP80 固件
 
+[下载 V4.2.0 固件及 SHA256SUMS](https://github.com/RAYINFN/AP80_Remake/releases/tag/V4.2.0)。仅适用于初代 AP80。新版本未做真机刷写验证，升级前请备份内部存储并确认可用的恢复手段。
+
 | 路径 | 用途 |
 | --- | --- |
 | `official/2.3/update.upt` | 上传的两个分卷解压所得官方原件。包内版本日期为 2021-01-20，供 setup.sh 使用。 |
@@ -14,7 +16,7 @@
 | `experimental/rootfs-phase7/update.upt` | [播放期间保留播放器后台](../home/rootfs/README.md)，保留官方内核和 U-Boot，不含恢复分区。 |
 | `experimental/rootfs-phase8/update.upt` | [动画与图块绘制优化版](../home/rootfs/README.md)，沿用播放保护、官方内核和 U-Boot，不含恢复分区。 |
 
-**测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。各目录的文件同名，不要混放。
+**测试版尚未在实体播放器上验证。** 上表 experimental 目录中的历史测试包版本号为 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。各目录的文件同名，不要混放。
 
 ## 重建早期音频调度版
 

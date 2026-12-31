@@ -20,7 +20,36 @@ int radio_on(void){ return radio; }
 void ui_dirty(void){}
 int spring(struct spring *s,float speed){ (void)speed; s->v=s->to; return 0; }
 
+static int title_end,icons;
+const char *home_name(int app){ return app==0?"Music":"Other"; }
+int r_btext(int x,int y,int sz,u32 color,const char *s,int max){ return title_end; }
+void r_icon(int id,int x,int y,int sz,u32 color){
+    assert(id==IC_PLAY && x==title_end+2 && y==Y0-30 && sz==16);
+    icons++;
+}
+static void test_title(void){
+    struct bgtask player={.app=0},other={.app=2};
+    task_title(&player);
+    assert(!icons);
+    N.play=1;
+    for(int i=0;i<2;i++){
+        title_end=i?96:73;
+        task_title(&other);
+        task_title(&player);
+        assert(icons==i+1);
+    }
+    N.play=0;
+    task_title(&player);
+    assert(icons==2);
+    BT.role=1;
+    BT.st=3;
+    task_title(&player);
+    assert(icons==3);
+    BT.role=BT.st=0;
+}
+
 int main(void){
+    test_title();
     struct page marker={0};
     for(int pos=0;pos<8;++pos){
         count=8;

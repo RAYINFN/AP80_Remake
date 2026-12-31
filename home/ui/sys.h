@@ -2,7 +2,7 @@
 #pragma once
 #include "base.h"
 #include "loop.h"
-#define VERSION "4.1.2"
+#define VERSION "4.2.0"
 #define SD "/mnt/sd_0"
 void sys_init(void),sys_pass(void);
 int  gset(int id); void sset(int id,int v);                       /* numbered settings */

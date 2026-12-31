@@ -93,13 +93,13 @@ try:
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
     profile = run("cat /etc/ap80_profile")
-    if profile in ("phase5", "phase6", "phase7", "phase8"):
+    if profile in ("phase5", "phase6", "phase7", "phase8", "phase9"):
         assert run("readlink /proc/1/exe") == "/bin/busybox"
         assert "BusyBox v1.37.0" in run("busybox | head -1")
         assert run("test -s /data/wallpaper.565 && echo converted") == "converted"
         assert run("ls -ln /bin/busybox").split()[2:4] == ["0", "0"]
         print("Verified static init, root ownership and wallpaper")
-    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8"):
+    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
     before = run("md5sum /tmp/fb.raw")
@@ -128,7 +128,7 @@ try:
         return float(uptime.split()[0]), counts
 
     t0, start_counts = snapshot("Idle start")
-    if profile in ("phase6", "phase7", "phase8"):
+    if profile in ("phase6", "phase7", "phase8", "phase9"):
         stats=run("tail -1 /tmp/frame_stats.txt")
         print(stats)
         assert all(field in stats for field in ("grab_us=", "draw_us=", "queue_us=", "send_us=", "errors=0"))
@@ -138,7 +138,7 @@ try:
     for pid, count in end_counts.items():
         print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
     assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
-    if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8"):
+    if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9"):
         watcher = run("pidof ap80-watch")
         assert watcher.isdigit()
         ui, audio, _ = ids.split()

@@ -24,6 +24,11 @@ static int task_playing(const struct bgtask *t){
         (N.play || (!N.bt && AP.st==1) || (BT.role==1 && BT.st==3));
 }
 
+static void task_title(const struct bgtask *t){
+    int end=r_btext(38,Y0-16,17,WHITE,home_name(t->app),160);
+    if(task_playing(t)) r_icon(IC_PLAY,end+2,Y0-30,16,WHITE);
+}
+
 int task_trim(void){
     for(int i=task_n()-1;i>=0;--i){
         struct bgtask *t=task_at(i);
@@ -91,5 +96,5 @@ void tasks_draw(void){ int n=task_n(); if(!R.on&&R.s.v<=0) return; R.s.to=R.on; 
     int a=(int)(255*s); if(a<255) r_push(0,0,a); tasks_wall(); if(a<255) r_pop(); hit_owner(event,0); if(R.on){ hit(-1,0,0,360,480,0); hit(1,0,26,360,428,H_HPAN|H_VPAN|H_QUIET); }
     for(int i=MIN(n-1,(int)(R.pos+5));i>=0;i--){ float d=i-R.pos; if(i>=R.gapi&&R.gap.v>0) d+=R.gap.v; if(d<-1.3f) break; if(d>4.6f) continue; float r[4]; int dk; place(d,r,&dk); struct bgtask*t=task_at(i); int al=255; if(d>3.4f) al=(int)(255*CLAMP((4.6f-d)/1.2f,0,1)); if(R.grow&&!i){ for(int k=0;k<4;k++) r[k]=R.from[k]+(r[k]-R.from[k])*s; } else { r[0]-=(1-s)*(d>0?90:0); al=al*a/255; }
         float y=R.up==i&&R.drag==2?R.dy:R.flying==i||R.flying==-2-i?R.fly.v:0; if(R.wipe&&!task_playing(t)) y=-560*CLAMP(R.w.v*1.5f-.12f*i,0,1); r[1]+=y; if(y<-60) al=al*CLAMP(400+(int)y,0,340)/340; if(!(R.skip&&!i)){ int cut=0; if(i>0&&y==0&&R.gap.v<=0){ float q[4]; int z; place(d-1,q,&z); if(!(R.flying==i-1||R.flying==-1-i||(R.up==i-1&&R.drag==2)||R.wipe)&&q[0]+26<r[0]+r[2]){ cut=1; r_clip((int)r[0]-2,0,(int)(q[0]+26-r[0])+2,480,0); } } card(t,r,dk,al,d<.95f); if(cut) r_pop(); } if(R.on) hit(100+i,(int)r[0],(int)r[1],(int)r[2],(int)r[3],H_HPAN|H_VPAN|H_QUIET);
-        float q=1-(d<0?-d*1.6f:d*2.2f); if(q>0){ r_push((int)r[0],(int)(r[1]-Y0),(int)(al*q*s)); home_icon(t->app,4,Y0-36,26,255); r_btext(38,Y0-16,17,WHITE,home_name(t->app),160); r_pop(); } }
-    r_push(0,0,a); if(!n) r_ctext(0,360,236,18,0xc0ffffff,T("没有后台程序","Nothing in the background")); else { r_rrect(120,404,120,42,21,ALLC,0x38ffffff); if(hot(2)) r_rrect(120,404,120,42,21,ALLC,0x28ffffff); r_ctext(120,120,431,16,WHITE,task_playing(task_at(task_find(0)))?T("清除其他","Close others"):T("全部清除","Close all")); if(R.on) hit(2,110,398,140,54,0); } r_pop(); }
+        float q=1-(d<0?-d*1.6f:d*2.2f); if(q>0){ r_push((int)r[0],(int)(r[1]-Y0),(int)(al*q*s)); home_icon(t->app,4,Y0-36,26,255); task_title(t); r_pop(); } }
+    r_push(0,0,a); if(!n) r_ctext(0,360,236,18,0xc0ffffff,T("没有后台程序","Nothing in the background")); else { r_rrect(120,404,120,42,21,ALLC,0x38ffffff); if(hot(2)) r_rrect(120,404,120,42,21,ALLC,0x28ffffff); r_ctext(120,120,431,16,WHITE,T("全部清除","Close all")); if(R.on) hit(2,110,398,140,54,0); } r_pop(); }
