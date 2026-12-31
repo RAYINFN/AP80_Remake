@@ -21,6 +21,7 @@ void r_grad(int x,int y,int w,int h,int r,int corners,u32 top,u32 bottom);
 void r_shadow(int x,int y,int w,int h,int r,int blur,int dy,u32 c);       /* of a card at x, y, w, h: soft, dy lower */
 void r_ring(int cx,int cy,float r,float w,float a0,float a1,u32 c);    /* angles in turns, clockwise from the top */
 void r_image(const struct image*im,int x,int y,int w,int h,int r,int alpha,u32 c);
+extern int r_quick;      /* pictures are scaled in the quick way, without mixing: while they move */
 void r_part(const struct image*im,float sx,float sy,float sw,float sh,int x,int y,int w,int h,int r,int alpha);   /* part of a picture */
 /* ---- groups: shift, cut, round and fade all that comes until r_pop ---- */
 void r_push(int dx,int dy,int alpha);
@@ -45,7 +46,7 @@ void r_icon(int id,int x,int y,int sz,u32 c); void r_icon_as(int id,int base,int
 void r_forget(void);                              /* somebody else has written to the screen */
 struct pic{ u32*px; u32 h[135]; void*base; }; struct pic*r_pic(void(*draw)(void)); void r_picfree(struct pic*);   /* what draw() would show, turned like the panel */
 int r_holds(int b,const struct pic*); void r_known(int b,const struct pic*);      /* does buffer b show this picture; it does now (0: something unknown) */
-void r_strips(void(*draw)(void),u32 bg,u32*o); void r_known_mid(int b,const struct pic*); void r_setup(void); extern int r_drawn;           /* tiles put together in the last frame */
+void r_strips(void(*draw)(void),u32 bg,u32*o); void r_known_mid(int b,const struct pic*,int low); void r_setup(void); extern int r_drawn;           /* tiles put together in the last frame */
 const u8*r_corner(int r);
 /* glyph.c */
 struct mask{ u32 key; u32 used; s16 ox,oy; u8 w,h; s16 adv; u8*b; };

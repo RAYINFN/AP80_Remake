@@ -44,6 +44,7 @@ static int exif_orient(const u8*p,unsigned n){
     while(k--){ if(o>n||n-o<12) return 1; if(R16(o)==0x112){ int v=R16(o+8); return v>=1&&v<=8?v:1; } o+=12; }
     return 1;
 }
+static double ZM=1;      /* how much finer than the screen the picture is needed */
 static u8* load_jpeg(FILE*f,int*w,int*h,int*ori){
     struct jpeg_decompress_struct c; struct jerr e; u8* volatile buf=NULL;
     c.err=jpeg_std_error(&e.m); e.m.error_exit=jfail; e.m.emit_message=jquiet;
@@ -55,7 +56,7 @@ static u8* load_jpeg(FILE*f,int*w,int*h,int*ori){
     c.out_color_space=JCS_RGB; c.dct_method=JDCT_ISLOW;
     /* smallest DCT scale that still covers the target in both directions */
     int sw=*ori>4?c.image_height:c.image_width, sh=*ori>4?c.image_width:c.image_height, tw=sw>sh?OW:OW/2;
-    int d=8; while(d>1&&(TN?(sw<sh?sw:sh)/d<TN:sw/d<tw||sh/d<OH)) d>>=1;
+    int d=8; while(d>1&&(TN?(sw<sh?sw:sh)/d<TN:sw/d<360*ZM||sh/d<OH*ZM)) d>>=1; while(d<8&&(double)(sw/d)*(sh/d)>2.9e6) d<<=1; (void)tw;
     c.scale_num=1;c.scale_denom=d; jpeg_calc_output_dimensions(&c);
     if((double)c.output_width*c.output_height>3e6){ fprintf(stderr,"image too large\n"); longjmp(e.jb,1); }
     buf=malloc((size_t)c.output_width*c.output_height*3); if(!buf){ fprintf(stderr,"no memory\n"); longjmp(e.jb,1); }
@@ -145,26 +146,17 @@ static int serve(int n){ TN=n; static char l[1200]; unsigned short*o=malloc(n*n*
         for(int y=0;y<n;y++) for(int x=0;x<n;x++){ double cx=ox+(x+.5)*k,cy=oy+(y+.5)*k; int ax=(int)((cx-r/2)*16+256)-256,bx=(int)((cx+r/2)*16),ay=(int)((cy-r/2)*16+256)-256,by=(int)((cy+r/2)*16); u32 t[3]={0,0,0},W=0; for(int j=ay>>4;j*16<by;j++){ int wy=(by<(j+1)*16?by:(j+1)*16)-(ay>j*16?ay:j*16),yy=j<0?0:j>=VH?VH-1:j; for(int i=ax>>4;i*16<bx;i++){ int wx=(bx<(i+1)*16?bx:(i+1)*16)-(ax>i*16?ax:i*16),xx=i<0?0:i>=VW?VW-1:i; const u8*q=px(xx,yy); u32 w=wx*wy; t[0]+=w*q[0]; t[1]+=w*q[1]; t[2]+=w*q[2]; W+=w; } } if(!W) W=1; static const u8 bay[2][2]={{0,2},{3,1}}; int d=bay[y&1][x&1],R=t[0]/W+d*2,G=t[1]/W+d,B=t[2]/W+d*2; if(R>255)R=255; if(G>255)G=255; if(B>255)B=255; o[y*n+x]=R>>3<<11|G>>2<<5|B>>3; } free(S); S=0; }
         if(write(1,hd,8)!=8||write(1,o,n*n*2)!=n*n*2) return 1; } return 0; }
 /* wallconv -p IN OUT 0|1: one screen of 360 x 480, 16 bit a pixel; 1 fills it, 0 shows the whole picture on black */
-static int screen(const char*in,const char*o,int fill){ FILE*f=fopen(in,"rb"); if(!f) return 1; int a=fgetc(f),b=fgetc(f); rewind(f); ORI=1; S=(a==0xff&&b==0xd8)?load_jpeg(f,&SW,&SH,&ORI):load_other(f,&SW,&SH); fclose(f); if(!S) return 1; VW=ORI>4?SH:SW; VH=ORI>4?SW:SH; double kx=VW/360.,ky=VH/480.,k=fill?(kx<ky?kx:ky):(kx>ky?kx:ky); if(!fill&&k<.34) k=.34; double ox=(VW-k*360)/2,oy=(VH-k*480)/2,r=k>1?k:1; if(!(f=fopen(o,"wb"))) return 1; static unsigned short l[360]; static const u8 bay[4][4]={{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
-    for(int y=0;y<480;y++){ for(int x=0;x<360;x++){ double cx=ox+(x+.5)*k,cy=oy+(y+.5)*k; if(cx<0||cy<0||cx>=VW||cy>=VH){ l[x]=0; continue; } int ax=(int)((cx-r/2)*16+4096)-4096,bx=(int)((cx+r/2)*16),ay=(int)((cy-r/2)*16+4096)-4096,by=(int)((cy+r/2)*16); unsigned long long t[3]={0,0,0}; u32 W=0; for(int j=ay>>4;j*16<by;j++){ int wy=(by<(j+1)*16?by:(j+1)*16)-(ay>j*16?ay:j*16),yy=j<0?0:j>=VH?VH-1:j; for(int i=ax>>4;i*16<bx;i++){ int wx=(bx<(i+1)*16?bx:(i+1)*16)-(ax>i*16?ax:i*16),xx=i<0?0:i>=VW?VW-1:i; const u8*q=px(xx,yy); u32 w=wx*wy; t[0]+=w*q[0]; t[1]+=w*q[1]; t[2]+=w*q[2]; W+=w; } } if(!W) W=1; int d=bay[y&3][x&3],R=t[0]/W+d/2,G=t[1]/W+d/4,B=t[2]/W+d/2; if(R>255)R=255; if(G>255)G=255; if(B>255)B=255; l[x]=R>>3<<11|G>>2<<5|B>>3; } wr(f,l,sizeof l); }
-    if(fclose(f)) werr=1; if(werr) unlink(o); return werr; }
+/* 16 bit pictures; the lost bits are spread over 4 x 4 pixels. fill 0: all of it on the screen, 1: the screen full, 2: as 1, but also what lies outside of the screen (at most
+ * 1440 pixels), after a head of 8 numbers: for choosing a part of it, 3: the part cr (left, top, width; in 1/100000 of the width and height of the picture) */
+static int screen(const char*in,const char*o,int fill,const int*cr){ if(fill==3&&cr[2]>100) ZM=100000./cr[2]; if(ZM>4) ZM=4; FILE*f=fopen(in,"rb"); if(!f){ perror("open"); return 1; } int a=fgetc(f),b=fgetc(f); rewind(f); ORI=1; S=(a==0xff&&b==0xd8)?load_jpeg(f,&SW,&SH,&ORI):load_other(f,&SW,&SH); fclose(f); if(!S) return 1; VW=ORI>4?SH:SW; VH=ORI>4?SW:SH; double kx=VW/360.,ky=VH/480.,k=fill?(kx<ky?kx:ky):(kx>ky?kx:ky); if(!fill&&k<.34) k=.34; int ow=360,oh=480; if(fill==2){ ow=(int)(VW/k+.01); oh=(int)(VH/k+.01); if(ow>1440) ow=1440; if(oh>1440) oh=1440; if(ow<360) ow=360; if(oh<480) oh=480; }
+    double ox=(VW-k*ow)/2,oy=(VH-k*oh)/2; if(fill==3){ k=cr[2]/1e5*VW/360; ox=cr[0]/1e5*VW; oy=cr[1]/1e5*VH; } double r=k>1?k:1; if(!(f=fopen(o,"wb"))){ perror("write"); return 1; } static unsigned short l[1440]; static const u8 bay[4][4]={{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}}; if(fill==2){ int h[8]={0x35363557,ow,oh,(int)(ox/k+.5),(int)(oy/k+.5),(int)(VW/k+.5),(int)(VH/k+.5),0}; wr(f,h,32); }
+    for(int y=0;y<oh;y++){ for(int x=0;x<ow;x++){ double cx=ox+(x+.5)*k,cy=oy+(y+.5)*k; if(!fill&&(cx<0||cy<0||cx>=VW||cy>=VH)){ l[x]=0; continue; } int ax=(int)((cx-r/2)*16+4096)-4096,bx=(int)((cx+r/2)*16),ay=(int)((cy-r/2)*16+4096)-4096,by=(int)((cy+r/2)*16); unsigned long long t[3]={0,0,0}; u32 W=0; for(int j=ay>>4;j*16<by;j++){ int wy=(by<(j+1)*16?by:(j+1)*16)-(ay>j*16?ay:j*16),yy=j<0?0:j>=VH?VH-1:j; for(int i=ax>>4;i*16<bx;i++){ int wx=(bx<(i+1)*16?bx:(i+1)*16)-(ax>i*16?ax:i*16),xx=i<0?0:i>=VW?VW-1:i; const u8*q=px(xx,yy); u32 w=wx*wy; t[0]+=w*q[0]; t[1]+=w*q[1]; t[2]+=w*q[2]; W+=w; } } if(!W) W=1; int d=bay[y&3][x&3],R=t[0]/W+d/2,G=t[1]/W+d/4,B=t[2]/W+d/2; if(R>255)R=255; if(G>255)G=255; if(B>255)B=255; l[x]=R>>3<<11|G>>2<<5|B>>3; } wr(f,l,ow*2); }
+    if(fflush(f)||fsync(fileno(f))) werr=1; if(fclose(f)) werr=1; if(werr) unlink(o); return werr; }
 int main(int c,char**v){
-    if(c==5&&!strcmp(v[1],"-p")){ nice(5); return screen(v[2],v[3],atoi(v[4])); }
+    if(c==5&&!strcmp(v[1],"-p")){ nice(5); return screen(v[2],v[3],atoi(v[4]),0); }
+    if(c==4&&!strcmp(v[1],"-w")) return screen(v[2],v[3],2,0);
+    if(c==7&&!strcmp(v[1],"-x")){ int r[3]={atoi(v[4]),atoi(v[5]),atoi(v[6])}; return screen(v[2],v[3],3,r); }
     if(c==5&&!strcmp(v[1],"-c")) return square(v[2],v[3],atoi(v[4]),0);
     if(c==5&&!strcmp(v[1],"-m")){ nice(5); return square(v[2],v[3],atoi(v[4]),1); }      /* the cover of a music file */
     if(c==3&&!strcmp(v[1],"-t")) return serve(atoi(v[2]));
-    if(c!=3){ fprintf(stderr,"usage: wallconv in out.565\n"); return 2; }
-    FILE*f=fopen(v[1],"rb"); if(!f){ perror(v[1]); return 1; }
-    int a=fgetc(f),b=fgetc(f); rewind(f); ORI=1;
-    S=(a==0xff&&b==0xd8)?load_jpeg(f,&SW,&SH,&ORI):load_other(f,&SW,&SH); fclose(f); if(!S) return 1;
-    VW=ORI>4?SH:SW; VH=ORI>4?SW:SH;
-    u8*out=malloc(OW*OH*4); if(!out) return 1;
-    if(VW>VH) render(out,0,OW);
-    else { render(out,0,OW/2); for(int y=0;y<OH;y++) memcpy(out+(y*OW+OW/2)*4,out+y*OW*4,OW/2*4); }
-    free(S);
-    /* 16 bit a pixel, the way the home screen maps it; the lost bits are spread over 4 x 4 pixels */
-    static const u8 bay[4][4]={{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}}; f=fopen(v[2],"wb"); if(!f){ perror(v[2]); return 1; } static unsigned short l[OW];
-    for(int y=0;y<OH;y++){ const u8*p=out+(size_t)y*OW*4; for(int x=0;x<OW;x++,p+=4){ int d=bay[y&3][x&3],r=p[0]+d/2,g=p[1]+d/4,b=p[2]+d/2; if(r>255)r=255; if(g>255)g=255; if(b>255)b=255; l[x]=(r>>3)<<11|(g>>2)<<5|b>>3; } wr(f,l,sizeof l); }
-    if(fflush(f)||fsync(fileno(f))) werr=1; if(fclose(f)) werr=1; if(werr){ unlink(v[2]); fprintf(stderr,"write failed\n"); return 1; }
-    return 0;
-}
+    fprintf(stderr,"usage: wallconv -p IN OUT 0|1, -w IN OUT, -x IN OUT LEFT TOP WIDTH\n"); return 2; }

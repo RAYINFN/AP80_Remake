@@ -14,8 +14,9 @@ struct bgtask{ int app; struct page*top; struct image im; }; int task_n(void); s
 void app_go(int app);                                                     /* to a program: back out of the background, or started */
 void nav_over(const struct page*p);                                       /* what the next opened page is seen to come over, when that is not the page below it */
 int  nav_bring(int app,int nav,const float*from); struct page*nav_base(void);
-void home_show(int app,float*rect); void home_start(int app); const char*home_name(int app);
+int home_show(int app,float*rect),home_busy(void); void home_start(int app); const char*home_name(int app);
 /* ---- movements at the edges ---- the bar at the lower edge (task.c, ui.c): up = home, up and held = the programs in the background; with music the first one shows its card */
+#define BARZ 450      /* the rows from here on belong to the bar when a finger moves */
 int  gest_ev(void*u,struct ev*e); int edge_back(int*side,int*y,float*q);
-void tasks_show(const float*from),tasks_hide(void),tasks_draw(void),tasks_off(void); int tasks_on(void),tasks_full(void);
-int  media_on(void),media_open(void); void media_show(int on),media_drag(float v); void shell_close(void); int shell_over(void); extern int shell_chrome;      /* 1: without the status bar and the bar at the lower edge, 2: only these */
+void tasks_show(const float*from),tasks_hide(void),tasks_draw(void),tasks_off(void); int tasks_on(void),tasks_full(void); void tasks_scene(int skip),tasks_slot(float*r),tasks_wall(void),tasks_tick(void); int stack_fade(void);      /* scene: the whole of it, or without the front card */
+int  media_on(void),media_open(void); void media_show(int on),media_drag(float v),media_pull(float up); int media_lift(void);      /* pull: up beyond its place, it springs back when up < 0 */ void shell_close(void); int shell_over(void); extern int shell_chrome;      /* 1: without the status bar and the bar at the lower edge, 2: only these */
