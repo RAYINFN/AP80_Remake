@@ -1,0 +1,43 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+fail() { echo "AP80 startup stopped at $1" >&2; exit 1; }
+mount -t proc proc /proc || fail proc
+mount -t sysfs sysfs /sys || fail sysfs
+mount -o remount,rw / || fail rootfs
+mount -t tmpfs -o mode=1777 tmpfs /tmp || fail tmpfs
+# Keep an existing devtmpfs (including the emulator's device tree).
+if ! grep -q ' /dev ' /proc/mounts; then
+    mount -t devtmpfs devtmpfs /dev || mount -t tmpfs tmpfs /dev || fail dev
+fi
+mkdir -p /dev/pts /dev/shm /dev/input /dev/snd
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+hostname -F /etc/hostname
+ulimit -s 4096
+[ ! -e /proc/sys/kernel/hotplug ] || echo /sbin/mdev >/proc/sys/kernel/hotplug
+mdev -s || fail mdev
+sysctl -e -p /etc/sysctl.conf
+# Create data_vol only on an attached, empty UBI device. Never format it.
+if [ ! -c /dev/ubi1_0 ]; then
+    [ -c /dev/ubi1 ] && [ "$(cat /sys/class/ubi/ubi1/volumes_count)" = 0 ] || fail ubi1
+    ubimkvol /dev/ubi1 -m -N data_vol || fail ubimkvol
+    mdev -s
+fi
+mount -t ubifs ubi1_0 /data || fail data
+grep -q '^ubi1_0 /data ubifs rw,' /proc/mounts || fail data-rw
+if [ -f /data/recovery_all ]; then
+    case "$(cat /data/recovery_all)" in
+        recovery_all) /usr/bin/recovery_all.sh 0 ;;
+        *) /usr/bin/recovery_all.sh 1 ;;
+    esac
+    sync
+    [ ! -e /proc/jz/reset/reset ] || echo clear >/proc/jz/reset/reset
+    reboot
+    exit 1
+fi
+[ ! -s /data/.random-seed ] || cat /data/.random-seed >/dev/urandom
+/etc/init.d/S40bt_init start
+/etc/init.d/S90_perf start
+/etc/init.d/S92_player start
+[ ! -e /proc/jz/reset/reset ] || echo clear >/proc/jz/reset/reset
+echo ready >/tmp/start.ok

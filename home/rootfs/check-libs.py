@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 root = Path(sys.argv[1]).resolve()
-loader = root / "lib/ld-2.16.so"
+loader = root / "lib/ld.so.1"
 checked = 0
 for directory in ("bin", "sbin", "usr/bin", "usr/sbin"):
     for program in (root / directory).iterdir():

@@ -1,0 +1,4 @@
+# The compatibility manifest hashes the exact bytes shipped by Hidizs.
+vendor/** -text
+vendor/etc/csr8811.psr binary
+system/** text=auto eol=lf

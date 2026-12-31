@@ -3,12 +3,12 @@ import os
 from ubireader.ubifs import output
 from ubireader.scripts.ubireader_extract_files import main
 
-# The original profile uses 1001:1001 for the entire volume. Record the
+# The new profile uses 0:0 for the entire volume. Record the
 # metadata here instead of asking the host to chown files to another user.
 errors = []
 def permissions(path, inode):
     info = inode["ino"]
-    if (info.uid, info.gid) != (1001, 1001):
+    if (info.uid, info.gid) != (0, 0):
         errors.append(path)
     if not os.path.islink(path):
         os.chmod(path, info.mode)

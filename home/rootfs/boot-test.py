@@ -12,6 +12,8 @@ if not __debug__:
 parser = argparse.ArgumentParser()
 parser.add_argument("image", type=Path)
 parser.add_argument("work", type=Path)
+parser.add_argument("--expect-data-failure", action="store_true",
+                    help="only for a disposable test image with a blocked /data mountpoint")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir()
@@ -59,6 +61,18 @@ try:
     def run(cmd):
         return request("x "+cmd)
 
+    if args.expect_data_failure:
+        for _ in range(150):
+            if "AP80 startup stopped at data" in (vm/"con.log").read_text(errors="replace"):
+                break
+            time.sleep(.2)
+        else:
+            raise RuntimeError("missing data mount failure")
+        assert run("test -f /data && test ! -e /tmp/start.ok && echo blocked") == "blocked"
+        assert not run("pidof ap80 apd apbt ap80-watch")
+        print("Failed /data mount blocked startup, no player processes")
+        sys.exit(0)
+
     for _ in range(100):
         ids = run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
         if len(ids.split()) == 3 and ids.endswith("active") and ids.split()[0].isdigit():
@@ -79,7 +93,13 @@ try:
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
     profile = run("cat /etc/ap80_profile")
-    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4"):
+    if profile == "phase5":
+        assert run("readlink /proc/1/exe") == "/bin/busybox"
+        assert "BusyBox v1.37.0" in run("busybox | head -1")
+        assert run("test -s /data/wallpaper.565 && echo converted") == "converted"
+        assert run("ls -ln /bin/busybox").split()[2:4] == ["0", "0"]
+        print("Phase 5 static init, root ownership and wallpaper verified")
+    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
     before = run("md5sum /tmp/fb.raw")
@@ -114,7 +134,7 @@ try:
     for pid, count in end_counts.items():
         print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
     assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
-    if profile in ("phase1b", "phase2", "phase3", "phase4"):
+    if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5"):
         watcher = run("pidof ap80-watch")
         assert watcher.isdigit()
         ui, audio, _ = ids.split()

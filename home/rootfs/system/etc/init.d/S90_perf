@@ -1,0 +1,7 @@
+#!/bin/sh
+# Performance mode (Settings, Battery): 1200 MHz when /data/ap80_perf is there. A start that does not get through switches it off.
+case "$1" in
+  start) [ -f /data/ap80_perf ] && ( /usr/bin/ap80oc perf boot >/tmp/perf.log 2>&1 & ) ;;
+  stop)  [ -f /data/ap80_perf ] && /usr/bin/ap80oc perf stop >/dev/null 2>&1 ;;
+esac
+exit 0
