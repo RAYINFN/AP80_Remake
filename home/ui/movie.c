@@ -3,6 +3,8 @@
  * Only what differs from the picture that the same buffer held two frames ago is written: the memory is what takes the time on this machine. */
 #include "ui.h"
 #include "movie.h"
+#include "motion.h"
+#include "sys.h"
 #define PF(p) __builtin_prefetch(p)
 #define LN(p,x) ((p)+480L*(359-(x)))
 static inline u32 dm(u32 p,u32 m){ return (((p&0xff00ff)*m>>8)&0xff00ff)|(((p&0xff00)*m>>8)&0xff00)|0xff000000; }
@@ -30,8 +32,8 @@ static void fix_put(u32*o){ for(const struct fx*f=fx,*e=fx+nfx;f<e;f++){ u32 at=
 static void ground(u32*o,int b,int c,int t0,int t1,int dk){ u32*d=LN(o,c); const u32*s=LN(PA->px,c); int a0=W[b].k[c].a,a1=W[b].k[c].b; if(W[b].lv!=dk){ a0=0; a1=480; } if(t1<=t0) t0=t1=0; if(a0<t0){ int e=MIN(a1,t0); dl(d+a0,s+a0,e-a0,dk); } if(a1>t1){ int e=MAX(a0,t1); dl(d+e,s+e,a1-e,dk); } W[b].k[c].a=t0; W[b].k[c].b=t1; if(nfx){ int e=t1>t0?MIN(t0,FT):FT,z=t1>t0?MAX(t1,fbot):fbot; dl(d,s,e,dk); dl(d+z,s+z,480-z,dk); } }
 /* round corners: rows of column i of w that are not covered (up to *k0) or covered in part (up to *k1) at either end; the values lie in cv[r*row] */
 static const u8*inset(int i,int w,int r,int*k0,int*k1){ int q=i<w-1-i?i:w-1-i; *k0=*k1=0; const u8*m; if(q>=r||!(m=r_corner(r))) return 0; m+=q; int k=0; while(k<r&&!m[k*r]) k++; *k0=k; while(k<r&&m[k*r]<255) k++; *k1=k; return m; }
-static void d_sheet(u32*o,int b,float t){ int off=(int)(480*(1-t)+.5f),dk=256-(lo?0:(int)(t*5+.5f)*24),r=MIN(26,off); if(r<0) r=0; for(int c=359;c>=0;c--){ int k0,k1; const u8*m=inset(c,360,r,&k0,&k1); int t0=MIN(off+k0,480); ground(o,b,c,t0,480,dk); u32*d=LN(o,c)+off; const u32*s=LN(PB->px,c),*g=LN(PA->px,c)+off; for(int k=k0;k<k1&&off+k<480;k++) d[k]=mx(dm(g[k],dk),s[k],m[k*r]); cp(d+k1,s+k1,480-off-k1); } W[b].lv=dk; }
-static void d_push(u32*o,int b,float t){ int x=(int)(360*(1-t)+.5f),s=(int)(100*t),dk=256-(int)(t*5+.5f)*16; for(int c=359;c>=0;c--){ u32*d=LN(o,c); if(c>=x){ cp(d,LN(PB->px,c-x),480); continue; } int q=x-c; dl(d,LN(PA->px,c+s),480,q<10?dk*(206+5*q)>>8:dk); } W[b].lv=-1; }
+static void d_sheet(u32*o,int b,int sig){ int off=sig&511,dk=256-(sig>>9)*24,r=MIN(26,off); if(r<0) r=0; for(int c=359;c>=0;c--){ int k0,k1; const u8*m=inset(c,360,r,&k0,&k1); int t0=MIN(off+k0,480); ground(o,b,c,t0,480,dk); u32*d=LN(o,c)+off; const u32*s=LN(PB->px,c),*g=LN(PA->px,c)+off; for(int k=k0;k<k1&&off+k<480;k++) d[k]=mx(dm(g[k],dk),s[k],m[k*r]); cp(d+k1,s+k1,480-off-k1); } W[b].lv=dk; }
+static void d_push(u32*o,int b,int sig){ int x=sig&511,s=(sig>>9)&127,dk=256-(sig>>16)*16; for(int c=359;c>=0;c--){ u32*d=LN(o,c); if(c>=x){ cp(d,LN(PB->px,c-x),480); continue; } int q=x-c; dl(d,LN(PA->px,c+s),480,q<10?dk*(206+5*q)>>8:dk); } W[b].lv=-1; }
 static void d_zoom(u32*o,int b,float t){ float x=F[0]*(1-t),y=F[1]*(1-t),w=F[2]+(360-F[2])*t,h=F[3]+(480-F[3])*t; int r=(int)((1-t*t*t)*27+.5f); int X=(int)(x+.5f),Y=(int)(y+.5f),w_=(int)(x+w+.5f)-X,h_=(int)(y+h+.5f)-Y; if(X+w_>360) w_=360-X; if(Y+h_>480) h_=480-Y;
     int dk=256-(lo?0:(int)(t*5+.5f)*22),ca=(int)(CLAMP((t-.04f)/.3f,0,1)*256),du=360*65536/w_,dv=480*65536/h_,iu=(int)(F[2]*65536)/w_,iv=(int)(F[3]*65536)/h_;
     for(int c=359;c>=0;c--){ int i=c-X; if(i<0||i>=w_){ ground(o,b,c,0,0,dk); continue; } int k,k1; const u8*m=inset(i,w_,r,&k,&k1); int t0=Y+k,n=h_-2*k; ground(o,b,c,t0,t0+n,dk); if(n<=0) continue; u32*d=LN(o,c)+t0;
@@ -50,11 +52,17 @@ static void d_card(u32*o,int b){ int X=Q.x,Y=Q.y,w_=Q.w,h_=Q.h,du=360*65536/w_,d
 /* the cheap way: two frames in a row, one for each buffer, get the same step and every other column */
 /* unlocking: what goes away also moves up a little; its lowest line is repeated for what it leaves free */
 static void d_fade(u32*o,int b,int a){ int f=lo&&W[b].lv>=0,s=kind==MV_FADE&&!lo?a*56/256:0; for(int c=359;c>=0;c--){ u32*d=LN(o,c); const u32*p=LN(PA->px,c),*q=LN(PB->px,c); if(f&&((c^odd)&1)){ if(nfx){ ml(d,p,q,FT,a); ml(d+fbot,p+fbot,q+fbot,480-fbot,a); } continue; } if(!s){ ml(d,p,q,480,a); continue; } ml(d,p,q,24,a); ml(d+24,p+24+s,q+24,456-s,a); u32 e=p[479]; for(int y=480-s;y<480;y++) d[y]=mx(e,q[y],a); } W[b].lv=a; }
-int mv_start(int k,void(*a)(void),void(*b)(void),const float*from){ mv_stop(-1); PA=r_pic(a); PB=PA?r_pic(b):0; if(!PB){ r_picfree(PA); PA=0; fixd=0; return 0; } fix_make(); kind=k; on_=1; last=-1; held=still=bad=0; fr=0; if(from) memcpy(F,from,sizeof F); memset(W,0,sizeof W); for(int i=0;i<2;i++) W[i].lv=r_holds(i,PA)?256:-1; lo=slow>>k&1; prio=20-(int)S3(4096,0,0,0); S3(4097,0,0,prio-6); return 1; }
+int mv_start(int k,void(*a)(void),void(*b)(void),const float*from){ mv_stop(-1); PA=r_pic(a); PB=PA?r_pic(b):0; if(!PB){ r_picfree(PA); PA=0; fixd=0; return 0; } fix_make(); kind=k; on_=1; last=-1; held=still=bad=0; fr=0; if(from) memcpy(F,from,sizeof F); memset(W,0,sizeof W); for(int i=0;i<2;i++) W[i].lv=r_holds(i,PA)?256:-1; lo=slow>>k&1; prio=20-(int)S3(4096,0,0,0); /* Leave CPU time for the Bluetooth decoder or headphone encoder. */
+    if(BT.st!=3) S3(4097,0,0,prio-6);
+    return 1;
+}
 /* one frame; 0: looks like the one before */
-int mv_frame(float t){ if(!on_) return 0; t=CLAMP(t,0,1); int sig=kind>=MV_FADE?(int)(t*64+.5f):(int)(t*4096);
+int mv_frame(float t){ if(!on_) return 0; t=CLAMP(t,0,1); int sig;
+    if(kind==MV_PUSH) sig=push_key(t);
+    else if(kind==MV_SHEET) sig=sheet_key(t,lo);
+    else sig=kind>=MV_FADE?(int)(t*64+.5f):(int)(t*4096);
     if(kind>=MV_FADE&&lo){ if(still>=4) fr=0; else if(fr&1) sig=held; if(sig==last){ if(still>=4) return 0; still++; } else still=1; if(!(fr&1)) odd^=1; if(still<4) ui_dirty(); } else if(sig==last) return 0;
-    int b; u32*o; if(!scr_begin(&b,&o)) return 0; o=scr_quick(b,o); u32 t0=usnow(); held=last=sig; fr++; switch(kind){ case MV_SHEET: d_sheet(o,b,t); break; case MV_PUSH: d_push(o,b,t); break; case MV_ZOOM: d_zoom(o,b,t); break; default: d_fade(o,b,sig*4); } if(nfx) fix_put(o); r_known(b,0);
+    int b; u32*o; if(!scr_begin(&b,&o)) return 0; o=scr_quick(b,o); u32 t0=usnow(); held=last=sig; fr++; switch(kind){ case MV_SHEET: d_sheet(o,b,sig); break; case MV_PUSH: d_push(o,b,sig); break; case MV_ZOOM: d_zoom(o,b,t); break; default: d_fade(o,b,sig*4); } if(nfx) fix_put(o); r_known(b,0);
     int us=(int)(usnow()-t0); if(us>(kind>=MV_FADE?12500:14500)){ if(++bad>=3&&!lo){ slow|=1<<kind; lo=1; still=0; } } else if(bad) bad--;
 #ifdef PROF
     extern int dprintf(int,const char*,...); static u32 n,sum,top; n++; sum+=us; if((u32)us>top) top=us; if(n>=40){ dprintf(2,"MOVIE %d: %u us, worst %u\n",kind,sum/n,top); n=sum=top=0; }

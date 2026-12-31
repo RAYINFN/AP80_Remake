@@ -79,7 +79,7 @@ try:
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
     profile = run("cat /etc/ap80_profile")
-    if profile in ("phase1", "phase1b", "phase2"):
+    if profile in ("phase1", "phase1b", "phase2", "phase3"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
     before = run("md5sum /tmp/fb.raw")
@@ -114,7 +114,7 @@ try:
     for pid, count in end_counts.items():
         print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
     assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
-    if profile in ("phase1b", "phase2"):
+    if profile in ("phase1b", "phase2", "phase3"):
         watcher = run("pidof ap80-watch")
         assert watcher.isdigit()
         ui, audio, _ = ids.split()

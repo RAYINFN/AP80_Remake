@@ -61,6 +61,37 @@ static int render(int rate,int block,int32_t (*dst)[2]){
     return written;
 }
 
+/* Feed the same stream through the production ring reader. The second
+ * block straddles the ring boundary, and the third must bypass staging. */
+static void test_reader(int rate,int count){
+    int32_t scratch[1024][2];
+    kinit(rate);
+    hn=0;
+    frac=0;
+    cp=-1;
+    want=rate;
+    rp=wp=RING-1300;
+    out_put(input[0],FRAMES);
+    int written=0;
+    for(int pos=0;pos<FRAMES;pos+=1024){
+        ratio=pos<4096?1:pos<6144?1.0003:0.9997;
+        int m=read_block(scratch,actual+written,1024,pos!=0);
+        if(pos==2048||pos==3072){
+            assert(m==1024);
+        } else {
+            assert(m==0);
+            assert(!memcmp(scratch,input+pos,sizeof scratch));
+            int used;
+            m=resample(actual+written,FRAMES-written,&used,scratch,1024);
+            assert(used==1024);
+        }
+        written+=m;
+        rp+=1024;
+    }
+    assert(written==count && rp==wp);
+    assert(!memcmp(actual,expected,count*sizeof *actual));
+}
+
 int main(void){
     test_controls();
     for(int i=0;i<FRAMES;i++){
@@ -72,6 +103,7 @@ int main(void){
     for(unsigned r=0;r<sizeof rates/sizeof *rates;r++){
         int count=render(rates[r],1,expected);
         assert(count>8000);
+        test_reader(rates[r],count);
         for(unsigned b=0;b<sizeof blocks/sizeof *blocks;b++){
             assert(render(rates[r],blocks[b],actual)==count);
             assert(!memcmp(expected,actual,count*sizeof *actual));
@@ -82,5 +114,5 @@ int main(void){
     assert(out_put(input[0],1024)==21);
     for(int i=0;i<1024;i++)
         assert(!memcmp(ring[(rp+i)&(RING-1)],input[i],sizeof *ring));
-    puts("OK: 16 resampler comparisons and ring wrap");
+    puts("OK: 16 resampler comparisons, 4 direct PCM comparisons and ring wrap");
 }

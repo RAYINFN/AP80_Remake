@@ -1,6 +1,6 @@
 # AP80 精简 RootFS 实验版
 
-适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase2`，前一版 `phase1b` 对应提交 `6a6116b`。旧版 `phase1` 对应提交 `cca2e66`。
+适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase3`，前一版 `phase2` 对应提交 `4ce0f6c`。 `phase1b` 对应提交 `6a6116b`。旧版 `phase1` 对应提交 `cca2e66`。
 
 ## 构建边界
 
@@ -22,7 +22,7 @@
 ```bash
 bash home/rootfs/build.sh /path/to/buildroot-2025.02.6 /tmp/ap80-build
 python3 home/rootfs/boot-test.py /tmp/ap80-build/iso/SYSTEM.UBI /tmp/ap80-baseline
-python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase2
+python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase3
 ```
 
 脚本会核对输入包、内核及 U-Boot，检查 ELF 依赖和脚本解释器，回读 UPT 并比对 UBIFS、文件内容、模式和链接，使用固件自身的加载器检查动态程序。通过后生成 `update.upt` 和 `SHA256SUMS`。UBIFS UUID 和镜像时间戳会影响不同构建的哈希。
@@ -68,3 +68,24 @@ python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase2
 - 手机不提供 BIP 封面服务或重试耗尽后，封面线程退出，同一会话不再创建。下一次 AVRCP 会话允许重新探测。支持封面传输的连接仍保留工作线程。
 - 在 MIPS QEMU 下模拟 10 秒内 2,000 批纯媒体事件，设备列表快照从每批一次降至总计 10 次。模拟 SDP 返回空服务记录后，工作线程完成一次查询并退出。测试命令见 [固件说明](../../firmware/README.md)。
 - 通过 5 种编解码器回环、8 种滤波器控制、16 组重采样对比、手动断开与重连、模拟 PCM 播放和线程清理测试。整机模拟通过挂载、触摸、UI 异常重启和正常退出测试。未测量实体 AP80 上的蓝牙 CPU 占用、射频丢包、DAC 输出或续航。
+
+## phase3 蓝牙 PCM 和页面动画
+
+与 phase2 回读文件树对比，只有 ap80、apbt 和版本标记变化。UPT 共 24,174,592 字节，增加 124 KiB。内核与 U-Boot 均和官方 2.3 逐字节一致。测试包不含恢复分区。
+
+- 蓝牙接收进入稳定播放后，若变速比为 1、相位为零、滤波历史完整且数据块连续，直接从环形缓冲区生成输出。每 1,024 个立体声采样帧可省去一次 8 KiB 中间复制。首次启动、跨环、时钟修正等情况保留原路径。直接输出时在锁内更新最多 31 帧滤波历史，设备写入和变速滤波仍在锁外。
+- 推入与上滑动画按实际像素位置、视差和暗度判断重复帧。保留原有弹簧时间步进、触摸处理、淡入和缩放逻辑。检测到蓝牙正在收发音频时，新开始的转场不再临时提高 UI 优先级。播放状态在转场开始时采样，已有转场保持原优先级直到结束。
+- MIPS QEMU 测试在 44.1、48、88.2、96 kHz 下逐样本对比直接输出、跨环和时钟修正，均通过。另通过 16 组重采样、8 种 DAC 滤波控制、5 种编解码器回环、手动断开重连和模拟播放测试。
+- 动画测试检查 65,537 个进度值的绘制参数。以固定 16 ms 步长运行四段弹簧动画，推入和返回各从 27 次绘制降至 26 次，上滑和返回各从 30 次降至 28 次。双缓冲结果逐步与强制重绘逐像素一致。此结果只描述该测试轨迹，真机帧率、蓝牙 CPU 占用和抢占延迟尚未测量。
+- 整机模拟通过启动、挂载、触摸、异常重启与正常退出检查。实机应重点检查蓝牙双向播放时反复切换页面、音频断续、封面更新、拖动跟手性及退回动画。
+
+构建完成后在仓库根目录运行以下测试。蓝牙测试命令见[固件说明](../../firmware/README.md)。
+
+```bash
+set -e
+mmcc -static -O2 home/ui/t/motion.c -o /tmp/ap80-motion
+qemu-mipsel /tmp/ap80-motion
+mmcc -static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    home/ui/t/frames.c /tmp/ap80-build/ui/on/{ui,render}.o -lm -o /tmp/ap80-frames
+qemu-mipsel /tmp/ap80-frames
+```

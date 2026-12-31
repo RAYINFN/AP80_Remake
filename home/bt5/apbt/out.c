@@ -79,10 +79,13 @@ static int TP=32; static float K[PH+1][TM],cf[TM],cd[TM]; static int cp=-1; stat
 static void kinit(int rate){ int n=rate>=88200?16:32; if(K[0][n/2-1]==1&&TP==n) return; TP=n; cp=-1; memset(K,0,sizeof K); for(int p=0;p<=PH;p++){ double sum=0,h[TM]; for(int i=0;i<n;i++){ double x=i-(n/2-1)-p/(double)PH,w=x/(n/2); h[i]=(fabs(x)<1e-9?1:sin(M_PI*x)/(M_PI*x))*(fabs(w)<1?bes(9*sqrt(1-w*w))/bes(9):0); sum+=h[i]; } for(int i=0;i<n;i++) K[p][i]=h[i]/sum; } }
 static double frac; static float hist[TM+4096][2]; static int hn;
 static inline int32_t cl24(float v){ return v>=8388607.f?8388607:v<=-8388608.f?-8388608:f2i(v); }
+static int unity_block(int n){
+    return ratio==1 && frac==0 && hn==TP-1 && n>=TP;
+}
 /* takes what it needs of n pairs, gives m pairs */
 static int resample(int32_t(*o)[2],int max,int*used,const int32_t(*in)[2],int n){ const int T=TP; int c=n; if(c>4096+TM-hn) c=4096+TM-hn; /* At unity speed keep exactly the same FIR history and group delay.
      * Only the two edges need float conversion for a later clock correction. */
-    if(ratio==1&&frac==0&&hn==T-1&&c>=T&&c<=max){
+    if(unity_block(c)&&c<=max){
         int delay=T/2;
         for(int i=0;i<delay;i++){
             o[i][0]=f2i(hist[hn-delay+i][0]);
@@ -103,6 +106,21 @@ static int resample(int32_t(*o)[2],int max,int*used,const int32_t(*in)[2],int n)
         const float*restrict x=hist[b]; float*restrict f=cf; const float*restrict g=cd; float l0=0,l1=0,r0=0,r1=0; for(int i=0;i<T;i+=4,x+=8){ float a=f[i],e=f[i+1],u=f[i+2],v=f[i+3]; l0+=a*x[0]; r0+=a*x[1]; l1+=e*x[2]; r1+=e*x[3]; l0+=u*x[4]; r0+=u*x[5]; l1+=v*x[6]; r1+=v*x[7]; f[i]=a+g[i]; f[i+1]=e+g[i+1]; f[i+2]=u+g[i+2]; f[i+3]=v+g[i+3]; }
         o[m][0]=cl24(l0+l1); o[m++][1]=cl24(r0+r1); frac+=st; while(frac>=1){ frac-=1; b++; } if(frac<0) frac=0; }
     if(b>hn) b=hn; memmove(hist,hist+b,(hn-b)*8); hn-=b; return m; }
+/* Caller holds mu. Keep FIR work and all device I/O outside the lock.
+ * At unity speed the bounded copy can go straight to the output buffer.
+ * Never retain a pointer into the ring after unlocking. */
+static int read_block(int32_t in[][2],int32_t out[][2],int n,int running){
+    int off=rp&(RING-1), first=RING-off;
+    if(running && first>=n && unity_block(n)){
+        int used;
+        return resample(out,n,&used,ring+off,n);
+    }
+    if(first>n) first=n;
+    memcpy(in,ring+off,first*sizeof *in);
+    if(n>first) memcpy(in+first,ring,(n-first)*sizeof *in);
+    return 0;
+}
+
 static double now(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 static volatile int rel; void out_free(void){ rel=1; pthread_mutex_lock(&mu); pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); }      /* the phone has gone: the card is free at once, the player may want it */
 static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; struct sched_param sp={.sched_priority=20}; pthread_setschedparam(pthread_self(),SCHED_RR,&sp); struct controls active={0}; int g=-1,rate=0,run=0; double avg=0,tn=0,acc=0,idle=0,integ=0,tgt=.2; int na=0,seenl=0; for(;;){
@@ -111,10 +129,7 @@ static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; struct sched
     int lv=(int)(wp-rp),need=rate/5; if(!rate||lv<(run?1:need)){ if(run&&!pcm_delay()){ run=0; dry++; idle=now(); } struct timespec ts; clock_gettime(CLOCK_REALTIME,&ts); ts.tv_nsec+=run?5000000:100000000; if(ts.tv_nsec>=1000000000){ ts.tv_sec++; ts.tv_nsec-=1000000000; } if(!run&&!up) pthread_cond_wait(&cv,&mu); else pthread_cond_timedwait(&cv,&mu,&ts); pthread_mutex_unlock(&mu); if(!run&&up&&(rel||now()-idle>5)){ vol(255,255); pcm_close(); up=0; } continue; }
     int n=lv<1024?lv:1024;
     u64 start=rp;
-    int off=start&(RING-1), first=RING-off;
-    if(first>n) first=n;
-    memcpy(in,ring+off,first*sizeof *in);
-    memcpy(in+first,ring,(n-first)*sizeof *in);
+    int m=read_block(in,o,n,run&&up);
     struct controls next=requested;
     pthread_mutex_unlock(&mu);
     int err=0;
@@ -144,7 +159,11 @@ static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; struct sched
         say("声卡 %d Hz，24 bit，缓冲 %d 毫秒\n",rate,pset.buf*1000/rate);
     }
     if(!run){ run=1; pcm_reset(); kinit(rate); cp=-1; hn=0; frac=0; tn=now(); acc=na=seenl=0; avg=integ=0; ratio=1; }
-    int us=0,m=resample(o,1100,&us,(const int32_t(*)[2])in,n); pthread_mutex_lock(&mu); if(gen==g&&rp==start) rp+=us; pthread_mutex_unlock(&mu);
+    int us=m;
+    if(!m) m=resample(o,1100,&us,in,n);
+    pthread_mutex_lock(&mu);
+    if(gen==g&&rp==start) rp+=us;
+    pthread_mutex_unlock(&mu);
     if(m>0){ int r=pcm_write(o[0],m); if(r<0){ say("写声卡出错：%s\n",strerror(-r)); pcm_close(); up=0; run=0; continue; } if(r) dry++; }
     /* the level: half a second is one value, the speed follows it slowly, 0.05 % at most (nobody hears that) */
     pthread_mutex_lock(&mu); int l2=(int)(wp-rp); pthread_mutex_unlock(&mu); acc+=l2+pcm_delay(); na++; double t=now(); if(t-tn>.5){ double a=acc/na/rate; acc=na=0; tn=t; if(avg==0) avg=a; else avg+=(a-avg)*.15; level=avg; if(seenl<4){ if(++seenl==4) tgt=avg<.15?.15:avg>.3?.3:avg; continue; } double e=avg-tgt; if(fabs(e)<.012&&integ==0) ratio=1; else { integ+=e*.00004; if(integ>.0004) integ=.0004; if(integ<-.0004) integ=-.0004; double r=e*.002+integ; if(r>.0005) r=.0005; if(r<-.0005) r=-.0005; ratio=1+r; } } }
