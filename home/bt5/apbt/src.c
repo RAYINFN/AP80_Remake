@@ -27,7 +27,23 @@ void src_quality(int q){ pthread_mutex_lock(&mu); S.q=q; S.gen++; pthread_mutex_
 /* one packet: when its time has come */
 #define LEAD .08      /* so much is always on its way before its time: the picture on the screen may take the processor for a moment */
 static double due; static int rt_; static int egen; static int out(const u8*p,int n,int smp){ double t=now(); if(due<t-.25||due>t+.25) due=t; double w=due-t-LEAD; if(w>0) usleep(w*1e6); due+=(double)smp/rt_; for(int i=0;i<200;i++){ pthread_mutex_lock(&mu); if(!S.ok||S.gen!=egen){ pthread_mutex_unlock(&mu); return -1; } int f=S.fd,r=send(f,p,n,MSG_DONTWAIT|MSG_NOSIGNAL),e=errno; pthread_mutex_unlock(&mu); if(r>=0){ src_pk++; src_by+=n; return 0; } if(e!=EAGAIN&&e!=ENOBUFS) return -1; if(!i) late_++; struct pollfd q={f,POLLOUT}; poll(&q,1,20); usleep(2000); } return -1; }
-static int full(int f,void*b,int n,int ms){ int k=0; while(k<n){ if(ms>=0){ struct pollfd p={f,POLLIN}; int r=poll(&p,1,k?2000:ms); if(r==0) return k?-1:-2; if(r<0&&errno==EINTR) continue; } int r=recv(f,(char*)b+k,n-k,0); if(r<0&&errno==EINTR) continue; if(r<=0) return -1; k+=r; } return k; }
+/* The PCM header and payload normally arrive in one sendmsg. Only poll
+ * when the next read would block. A partial record must never be skipped. */
+static int full(int fd,void*buf,int n,int ms){
+    int done=0;
+    while(done<n){
+        int r=recv(fd,(char*)buf+done,n-done,MSG_DONTWAIT);
+        if(r>0){ done+=r; continue; }
+        if(!r) return -1;
+        if(errno==EINTR) continue;
+        if(errno!=EAGAIN&&errno!=EWOULDBLOCK) return -1;
+        struct pollfd p={fd,POLLIN,0};
+        r=poll(&p,1,done?2000:ms);
+        if(!r) return done?-1:-2;
+        if(r<0&&errno!=EINTR) return -1;
+    }
+    return done;
+}
 static void*run(void*x){ setpriority(PRIO_PROCESS,syscall(SYS_gettid),-2); struct sockaddr_un a={AF_UNIX,"/tmp/bt_pcm"}; unlink(a.sun_path); int l=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0); if(l<0||bind(l,(void*)&a,sizeof a)<0||listen(l,2)<0){ say("bt_pcm: %s\n",strerror(errno)); return 0; }
     static int32_t in[2*4096],o[2*(4096*4+64)]; int f=-1; SwrContext*sw=0; int sr=0,dr=0,open_=0; double tq=0; int lt=0; for(;;){ if(f<0){ f=accept4(l,0,0,SOCK_CLOEXEC); if(f<0){ usleep(100000); continue; } } struct pollfd p={l,POLLIN}; if(poll(&p,1,0)==1){ int g=accept4(l,0,0,SOCK_CLOEXEC); if(g>=0){ close(f); f=g; } }      /* the newest one counts */
         u32 h[3]; int r=full(f,h,12,want_?1500:-1); if(r==-2){ want_=0; poke(); continue; } if(r<0||h[0]!=0x4d435042||h[1]<8000||h[1]>384000||h[2]>4096||(h[2]&&full(f,in,h[2]*8,2000)<0)){ close(f); f=-1; if(want_){ want_=0; poke(); } continue; } if(!h[2]) continue;

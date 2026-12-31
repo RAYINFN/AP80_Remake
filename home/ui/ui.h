@@ -62,7 +62,7 @@ struct dlg*dlg_new(const char*title,const char*body); struct ditem*dlg_add(int k
 void dlg_edit(const char*hint,const char*t,int cur,int max); int dlg_text(char*o,int z);
 void toast(const char*s);
 /* ---- the frame ---- */
-void ui_init(void); int ui_frame(void); int ui_wait(void); void ui_touch(int kind,int x,int y,i64 t); void ui_lang(void),ui_look(void); int ui_idle(void);
+void ui_init(void); int ui_frame(void); int ui_wait(void); int ui_pending(void); void ui_touch(int kind,int x,int y,i64 t); void ui_lang(void),ui_look(void); int ui_idle(void);
 enum{
 #include "icons.h"
 IC_N };

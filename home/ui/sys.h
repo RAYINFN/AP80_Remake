@@ -2,7 +2,7 @@
 #pragma once
 #include "base.h"
 #include "loop.h"
-#define VERSION "4.1.2"
+#define VERSION "4.2.0"
 #define SD "/mnt/sd_0"
 void sys_init(void),sys_pass(void);
 int  gset(int id); void sset(int id,int v);                       /* numbered settings */
@@ -37,4 +37,4 @@ struct task{ int pid,kb; const char*nm,*title; }; struct tkinfo{ int total,free,
 int s_headset(void);      /* 1 headphones in the socket, 0 none, -1 not known */
 void song_pause(void); int bt_get(void); void bt_set(int on),bt_cmd(const char*c); int bt_starting(void),bt_out(void);      /* Bluetooth on or off; a command for its service; is music going to headphones */
 #define BT_ND 40
-struct btd{ char ba[18],name[80]; int fl,busy; u32 cls; }; extern struct bts{ int up,st,role,rate,scan,n; char codec[16],ba[18],name[80]; struct btd d[BT_ND]; } BT;      /* st: 1 linked 2 ready 3 playing; role: 1 a phone plays here, 2 headphones; fl: 1 paired 2 in use 4 linked; busy: 1 connecting */
+struct btd{ char ba[18],name[80]; int fl,busy; u32 cls; }; extern struct bts{ int up,st,role,rate,scan,n; char codec[16],ba[18],name[80]; struct btd d[BT_ND]; } BT;      /* st: 1 linked 2 ready 3 playing; role: 1 a phone plays here, 2 headphones; fl: 1 paired 2 in use 4 linked; busy: 1 connecting 2 disconnecting */

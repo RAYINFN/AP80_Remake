@@ -1,0 +1,65 @@
+#!/bin/sh
+# Bluetooth on and off: the CSR8811 module (rfkill, bccmd, hciattach) and apbt, which does everything else.
+#   start | stop      from the settings
+#   boot | resume     only when it is switched on (/data/ap80_bt)
+#   suspend           module off, stays switched on
+W=/data/ap80_bt
+L=/tmp/bt.lock
+if [ "$1" = resume -o "$1" = boot ] && [ ! -e $W ]; then echo 0 >/sys/class/rfkill/rfkill0/state; exit 0; fi
+i=0; while ! mkdir $L 2>/dev/null; do i=$((i+1)); [ $i -gt 40 ] && break; sleep 1; done
+trap 'rmdir $L 2>/dev/null' EXIT
+
+log() { echo "$(cut -d' ' -f1 /proc/uptime) btctl: $*" >>/tmp/bt.log; }
+
+off() {
+	killall hciattach 2>/dev/null
+	echo 0 >/sys/class/rfkill/rfkill0/state
+	sleep 1
+}
+
+down() {
+	killall apbt 2>/dev/null
+	i=0; while pidof apbt >/dev/null && [ $i -lt 4 ]; do i=$((i+1)); sleep 1; done
+	killall -9 apbt bccmd 2>/dev/null
+	rm -f /tmp/bt_state /tmp/bt_cmd /tmp/bt_pcm /tmp/bt_np
+	off
+}
+
+# The address of this device goes into the settings of the module first
+module() {
+	echo 1 >/sys/class/rfkill/rfkill0/state
+	sleep .3
+	A=$(sa_config bt_addr | awk '{ split($0,d,":"); print "00" d[4], d[5] d[6], "00" d[3], d[1] d[2] }')
+	grep -q "&0001 = $A" /etc/csr8811.psr || sed -i "s/\(^&0001 = \)\(.*\)/\1$A/g" /etc/csr8811.psr
+	bccmd -t bcsp -d /dev/ttyS0 -b 115200 psload -r /etc/csr8811.psr >/dev/null 2>&1 || log "psload $?"
+	hciattach -s 115200 ttyS0 any 3000000
+	i=0; while [ ! -e /sys/class/bluetooth/hci0 ] && [ $i -lt 5 ]; do i=$((i+1)); sleep 1; done
+	[ -e /sys/class/bluetooth/hci0 ] || { log "no hci0"; return 1; }
+	hciconfig hci0 up || { log "hci0 does not come up"; return 1; }
+	bccmd -t hci builddef w 1 >/dev/null 2>&1
+	return 0
+}
+
+# The module does not answer every time after its power was off: then once more from the beginning
+up() {
+	pidof apbt >/dev/null && return
+	if [ -s /data/ap80_btname ]; then N=$(cat /data/ap80_btname)
+	else N="$(cat /usr/resource/bt_name) ($(sa_config bt_addr | awk -F: '{ print toupper($5 $6) }'))"; fi
+	C=-1; Q=-1; [ -s /data/ap80_btcodec ] && read C Q </data/ap80_btcodec
+	[ -f /tmp/bt.log ] && [ $(wc -c </tmp/bt.log) -gt 60000 ] && mv /tmp/bt.log /tmp/bt.log.1
+	n=0; while [ $n -lt 4 ] && [ -e $W ]; do
+		n=$((n+1)); [ $n -gt 1 ] && { log "again ($n)"; off; }
+		[ -e /sys/class/bluetooth/hci0 ] || module || continue
+		/usr/bin/apbt -S -k /data/apbt -n "$N" -p $C -q $Q -o /tmp/bt.log </dev/null >/dev/null 2>&1 &
+		i=0; while [ $i -lt 80 ]; do i=$((i+1)); sleep .25; [ -e /tmp/bt_state ] && return; pidof apbt >/dev/null || break; done
+		killall -9 apbt 2>/dev/null
+	done
+}
+
+case "$1" in
+	start|resume|boot) [ -e $W ] && up ;;
+	stop) [ -e $W ] || down ;;
+	suspend) down ;;
+	*) echo "btctl start|stop|suspend|resume" ;;
+esac
+exit 0

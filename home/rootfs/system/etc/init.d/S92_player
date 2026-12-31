@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in
+  start) /usr/bin/ap80.sh & ;;
+esac
+exit 0

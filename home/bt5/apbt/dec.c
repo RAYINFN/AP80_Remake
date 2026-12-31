@@ -26,7 +26,19 @@ static int aac_open(void){ avcodec_free_context(&cx); const AVCodec*k=avcodec_fi
 int bdec_open(int c,int rate){ bdec_close(); if(c==C_AAC){ memset(&LT,0,sizeof LT); LT.rate=rate; pk=av_packet_alloc(); fr=av_frame_alloc(); if(!pk||!fr) return -1; cur=c; return 0; } if(c==C_LDAC){ memset(&ld,0,sizeof ld); ldacdecInit(&ld); cur=c; return 0; }
     static const int id[C_N]={AV_CODEC_ID_SBC,AV_CODEC_ID_AAC_LATM,AV_CODEC_ID_APTX,AV_CODEC_ID_APTX_HD,0}; const AVCodec*k=avcodec_find_decoder(id[c]); if(!k) return -1; cx=avcodec_alloc_context3(k); pk=av_packet_alloc(); fr=av_frame_alloc(); if(!cx||!pk||!fr) return -1; cx->sample_rate=rate; av_channel_layout_default(&cx->ch_layout,2); cx->thread_count=1; if(avcodec_open2(cx,k,0)<0){ bdec_close(); return -1; } cur=c; return 0; }
 static int32_t q24(float v){ v*=8388608.f; return v>=8388607.f?8388607:v<=-8388608.f?-8388608:f2i(v); }
-static int feed(const u8*p,int n,int32_t*o,int max){ if(av_new_packet(pk,n)<0) return -1; memcpy(pk->data,p,n); int r=avcodec_send_packet(cx,pk); av_packet_unref(pk); if(r<0) return -1; int g=0; while(avcodec_receive_frame(cx,fr)>=0){ int m=fr->nb_samples,ch=fr->ch_layout.nb_channels; if(m>max-g) m=max-g; void*a=fr->extended_data[0],*b=ch>1?fr->extended_data[1]:a; switch(fr->format){
+static int feed(const u8*p,int n,int32_t*o,int max){
+    /* SBC may carry several frames per packet. Reuse only unshared storage,
+     * retaining FFmpeg's zero padding even when the next frame is shorter. */
+    if(n<=0) return -1;
+    if(!pk->buf||!av_buffer_is_writable(pk->buf)){
+        av_packet_unref(pk);
+        if(av_new_packet(pk,n)<0) return -1;
+    } else if(n>pk->size){
+        if(av_grow_packet(pk,n-pk->size)<0) return -1;
+    } else if(n<pk->size) av_shrink_packet(pk,n);
+    memcpy(pk->data,p,n);
+    if(avcodec_send_packet(cx,pk)<0) return -1;
+    int g=0; while(avcodec_receive_frame(cx,fr)>=0){ int m=fr->nb_samples,ch=fr->ch_layout.nb_channels; if(m>max-g) m=max-g; void*a=fr->extended_data[0],*b=ch>1?fr->extended_data[1]:a; switch(fr->format){
         case AV_SAMPLE_FMT_S16P: for(int i=0;i<m;i++){ o[2*(g+i)]=((int16_t*)a)[i]*256; o[2*(g+i)+1]=((int16_t*)b)[i]*256; } break;
         case AV_SAMPLE_FMT_S32P: for(int i=0;i<m;i++){ o[2*(g+i)]=((int32_t*)a)[i]>>8; o[2*(g+i)+1]=((int32_t*)b)[i]>>8; } break;
         case AV_SAMPLE_FMT_FLTP: for(int i=0;i<m;i++){ o[2*(g+i)]=q24(((float*)a)[i]); o[2*(g+i)+1]=q24(((float*)b)[i]); } break; default: m=0; } g+=m; av_frame_unref(fr); } return g; }

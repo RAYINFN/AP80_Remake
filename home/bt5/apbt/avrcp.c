@@ -3,6 +3,7 @@
  * Everything that arrives comes from another device: every length is checked. */
 #include "ap.h"
 #include <pthread.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <sys/syscall.h>
 #define NR(n) (4000+(n))
@@ -72,11 +73,49 @@ static int bip_get(const char*h){ u8 q[80]; int n=3; q[0]=0x83; if(B.has){ q[n++
 /* the picture as the player wants it: 208 x 208 pixels. The converter is a program of its own, a broken picture cannot harm the daemon */
 static int convert(void){ static char*const av[]={"/usr/bin/wallconv","-c","/tmp/bt_cover.jpg","/tmp/bt_cover.tmp","208",0},*const ev[]={"PATH=/bin:/usr/bin",0}; long p=syscall(NR(2)); if(p==0){ int n=(int)syscall(NR(5),"/dev/null",2,0); for(int i=0;i<3;i++) syscall(NR(63),n,i); for(int i=3;i<256;i++) syscall(NR(6),i); syscall(NR(34),10); syscall(NR(11),av[0],av,ev); syscall(NR(1),127); } if(p<0) return 0; int st_=-1; for(int i=0;i<150;i++){ long r=syscall(NR(114),p,&st_,1,0); if(r==p) break; if(r<0){ st_=-1; break; } if(i==149){ syscall(NR(37),p,9); syscall(NR(114),p,&st_,0,0); st_=-1; } usleep(40000); }
     syscall(NR(10),"/tmp/bt_cover.jpg"); LG("AVS convert %x\n",st_); if(st_){ syscall(NR(10),"/tmp/bt_cover.tmp"); return 0; } return syscall(NR(38),"/tmp/bt_cover.tmp","/tmp/bt_cover.raw")==0; }
-static void*cover_thr(void*x){ int gen=-1,psm=0,tries=0; u32 next=0; for(;;){ usleep(200000); lk(); int g=A.gen,on=A.fd>=0&&A.up&&caps>0&&!rc_src; u8 ba[6]; memcpy(ba,A.ba,6); char h[16]; memcpy(h,hd,16); int need=*h&&strcmp(h,hd_done); ul();
-        if(g!=gen){ gen=g; bip_end(); psm=0; tries=0; next=now()+700; } if(!on){ if(B.fd>=0) bip_end(); continue; }
-        if(B.fd<0){ if(psm<0||tries>3||(int)(now()-next)<0) continue; tries++; next=now()+4000*tries; if(!psm){ int r=sdp_psm(ba); psm=r>0?r:r==0?-1:0; } if(psm<=0) continue; if(bip_open(ba,psm)){ tries=0; lk(); hd_done[0]=0; ul(); want_attr=1; poke(); } continue; }
+/* The BIP worker owns B until it has closed the connection. */
+static int cover_running,cover_exhausted=-1;
+static int cover_needed(void){
+    return !cover_running && cover_exhausted!=A.gen &&
+           A.fd>=0 && A.up && caps>0 && !rc_src;
+}
+static void*cover_thr(void*x){
+    setpriority(PRIO_PROCESS,0,6);
+    int gen=-1,psm=0,tries=0; u32 next=0; for(;;){ usleep(200000); lk(); int g=A.gen,on=A.fd>=0&&A.up&&caps>0&&!rc_src; u8 ba[6]; memcpy(ba,A.ba,6); char h[16]; memcpy(h,hd,16); int need=*h&&strcmp(h,hd_done); ul();
+        if(g!=gen){ gen=g; bip_end(); psm=0; tries=0; next=now()+700; } if(!on){
+            bip_end();
+            lk();
+            cover_running=0;
+            ul();
+            return 0;
+        }
+        if(B.fd<0){ /* No service or retries exhausted: stop until the next session. */
+            if(psm<0||tries>3){
+                lk();
+                cover_exhausted=gen;
+                cover_running=0;
+                ul();
+                return 0;
+            }
+            if((int)(now()-next)<0) continue;
+             tries++; next=now()+4000*tries; if(!psm){ int r=sdp_psm(ba); psm=r>0?r:r==0?-1:0; } if(psm<=0) continue; if(bip_open(ba,psm)){ tries=0; lk(); hd_done[0]=0; ul(); want_attr=1; poke(); } continue; }
         struct pfd p={B.fd,1,0}; if(poll_(&p,1,0)==1){ u8 t[64]; if((p.re&0x18)||rd_(B.fd,t,64)<=0){ bip_end(); next=now()+2000; continue; } }
-        if(need){ int ok=bip_get(h)&&convert(); lk(); if(!strcmp(h,hd)){ memcpy(hd_done,h,16); cov=ok; cov_seq++; } else hd_done[0]=0; ul(); if(ok) publish(); } } return x; }
+        if(need){ int ok=bip_get(h)&&convert(); lk(); int current=A.gen==gen&&A.up&&!rc_src;
+            if(current&&!strcmp(h,hd)){ memcpy(hd_done,h,16); cov=ok; cov_seq++; }
+            else if(current) hd_done[0]=0;
+            ul();
+            if(current&&ok) publish(); } } return x; }
+static void ensure_cover_worker(void){
+    pthread_t worker;
+    lk();
+    if(cover_needed()){
+        if(!pthread_create(&worker,0,cover_thr,0)){
+            cover_running=1;
+            pthread_detach(worker);
+        }
+    }
+    ul();
+}
 /* ---------------- the thread that asks ---------------- */
 static void session(int fd,int own){ lk(); struct l2 s; u32 l=sizeof s; memset(&s,0,sizeof s); if(syscall(NR(171),fd,&s,&l)==0) memcpy(A.ba,s.ba,6); A.fd=fd; A.own=own; A.gen++; A.up=1; rc_abs=can_abs=0; A.t0=now(); caps=0; ev_st=ev_tr=0; st=-1; dur=pos=0; stamp=now(); ti[0]=ar[0]=al[0]=hd[0]=hd_done[0]=0; cov=0; want_attr=want_stat=0; fn=an=0; ul(); LG("AVS session fd %d own %d\n",fd,own); poke(); }
 /* what headphones ask or press. A key goes to the player like one of its own: written into the device that has these keys */
@@ -87,7 +126,7 @@ static void asked(u8*b,int k){ int op=b[5]; if(op==0x7c&&k>=8){ int c=b[6]&127,u
     if(op==0&&k>=13&&b[9]==0x31&&k>=14&&b[13]==2){ u8 r[22]={b[0]|2,0x11,0x0e,0x0f,0x48,0,0,0x19,0x58,0x31,0,0,9,2}; raw(r,22); return; } if(op==0&&k>=13&&b[9]==0x30){ u8 r[22]={b[0]|2,0x11,0x0e,0x0c,0x48,0,0,0x19,0x58,0x30,0,0,9,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,src_want(0)?1:2}; raw(r,22); return; }
     if(op==0&&k>=13){ u8 r[14]={b[0]|2,0x11,0x0e,8,0x48,0,0,0x19,0x58,b[9],0,0,1,0}; raw(r,14); return; } b[0]|=2; b[3]=8; raw(b,k); }
 void rc_volume(int v){ v=v<0?0:v>100?100:v; if(v!=vol_){ vol_=v; vol_new=1; poke(); } }
-static void*ask_thr(void*x){ int gen=-1,step=0,tries=0; u32 t=0,tp=0,ta=0; static u8 b[1200]; for(;;){ struct pfd p[3]={{wake[0],1,0},{ctl,1,0},{-1,1,0}}; lk(); if(A.own) p[2].fd=A.fd; ul(); poll_(p,3,step>=2||step==1?400:1000); u32 n=now(); if(p[0].re&1){ rd_(wake[0],b,64); }
+static void*ask_thr(void*x){ setpriority(PRIO_PROCESS,0,0); int gen=-1,step=0,tries=0; u32 t=0,tp=0,ta=0; static u8 b[1200]; for(;;){ struct pfd p[3]={{wake[0],1,0},{ctl,1,0},{-1,1,0}}; lk(); if(A.own) p[2].fd=A.fd; ul(); poll_(p,3,step>=2||step==1?400:1000); u32 n=now(); if(p[0].re&1){ rd_(wake[0],b,64); }
         if(p[1].re&1){ int k=(int)rd_(ctl,b,31); if(k>0){ b[k]=0; const char*c=(const char*)b; int op=!strcmp(c,"play")?0x44:!strcmp(c,"pause")?0x46:!strcmp(c,"next")?0x4b:!strcmp(c,"prev")?0x4c:0; if(op&&A.fd>=0){ key(op); want_stat=1; ta=n+300; } } }
         if(p[2].re){ int k=(int)rd_(p[2].fd,b,sizeof b); if(k<=0){ int f; lk(); f=A.fd; if(A.own){ A.fd=-1; A.up=A.own=0; } else f=-1; ul(); if(f>=0) cl_(f); publish(); } else if(b[0]&2) seen(b,k,sizeof b); else if(k>=6) asked(b,k); }
         /* the phone plays but nobody opened the control channel: do it */
@@ -96,8 +135,8 @@ static void*ask_thr(void*x){ int gen=-1,step=0,tries=0; u32 t=0,tp=0,ta=0; stati
         if(step==0&&(int)(n-t)>=0){ u8 c=3; vend(1,0x10,&c,1); step=1; t=n+2500; }
         else if(step==1){ if(caps>0||(caps<0&&tries)||(!caps&&(int)(n-t)>=0&&++tries>2)){ if(caps<=0){ step=9; continue; } step=2; tp=ta=n; if(!rc_src){ if(ev_st) q_ev(1); if(ev_tr) q_ev(2); q_attr(); q_stat(); } } else if(caps<0||(int)(n-t)>=0){ step=0; tries++; caps=0; t=n+800; } }
         else if(step==2&&rc_src){ if(can_abs&&vol_new&&vol_>=0){ vol_new=0; u8 z=vol_*127/100; vend(0,0x50,&z,1); } }
-        else if(step==2){ if(ev_st==2){ ev_st=1; q_ev(1); } if(ev_tr==2){ ev_tr=1; q_ev(2); } if(want_attr){ want_attr=0; q_attr(); } if((want_stat&&(int)(n-ta)>=0)||n-tp>(st==1?5000:10000)){ want_stat=0; tp=n; q_stat(); if(!ev_tr) q_attr(); } } } return x; }
-static void start(void){ if(started) return; started=1; M.fd=-1; syscall(NR(10),"/tmp/bt_np"); if(syscall(NR(328),wake,0x80080)<0) return; ctl=(int)syscall(NR(183),1,1|0x80000,0); struct{ u16 f; char p[108]; }s={1,"/tmp/bt_ctl"}; syscall(NR(10),s.p); if(ctl>=0&&syscall(NR(169),ctl,&s,2+12)<0){ cl_(ctl); ctl=-1; } pthread_t t; M.fd=M.fd?M.fd:-1; pthread_create(&t,0,ask_thr,0); pthread_create(&t,0,cover_thr,0); }
+        else if(step==2){ ensure_cover_worker(); if(ev_st==2){ ev_st=1; q_ev(1); } if(ev_tr==2){ ev_tr=1; q_ev(2); } if(want_attr){ want_attr=0; q_attr(); } if((want_stat&&(int)(n-ta)>=0)||n-tp>(st==1?5000:10000)){ want_stat=0; tp=n; q_stat(); if(!ev_tr) q_attr(); } } } return x; }
+static void start(void){ if(started) return; started=1; M.fd=-1; syscall(NR(10),"/tmp/bt_np"); if(syscall(NR(328),wake,0x80080)<0) return; ctl=(int)syscall(NR(183),1,1|0x80000,0); struct{ u16 f; char p[108]; }s={1,"/tmp/bt_ctl"}; syscall(NR(10),s.p); if(ctl>=0&&syscall(NR(169),ctl,&s,2+12)<0){ cl_(ctl); ctl=-1; } pthread_t t; M.fd=M.fd?M.fd:-1; pthread_create(&t,0,ask_thr,0); }
 /* ---------------- for the rest of the service ---------------- */
 void rc_media(const u8*ba){ start(); lk(); memcpy(M.ba,ba,6); M.fd=1; M.t=now(); M.tried=0; ul(); poke(); }      /* the phone has opened the sound: it gets a control channel if it opens none itself */
 void rc_channel(int f){ start(); int o=-1; lk(); if(A.fd>=0){ o=A.fd; A.fd=-1; A.own=0; } ul(); if(o>=0) cl_(o); session(f,1); }

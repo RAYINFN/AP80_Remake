@@ -17,7 +17,12 @@ static void bt_read(void){ static char b[8300]; static u64 ino; static u32 mt,mn
 static void bt_off(int drop){ if(drop&&BT.role==1){ char c[40]; snprintf(c,40,"disconnect %s",BT.ba); bt_cmd(c); } bt_phone(0); }
 static void bt_pass(u32 n){ static u32 t; if((int)(n-t)<(bt_get()?200:1000)) return; t=n; bt_read(); int on=bt_get(),ph=on&&BT.up&&BT.role==1&&BT.st>=1,hp_=on&&BT.up&&BT.role==2&&BT.st>=2;
     { static u32 t0; static int k; if(!on||BT.up){ t0=n; if(BT.up) k=0; } else if((int)(n-t0)>60000&&k<3){ t0=n; k++; bt_ev("service not there, start %d",k,0); btctl("start"); } }      /* the module did not answer, or the service has ended */
+    int entering=ph&&!cn.bt;
     if(ph!=(cn.bt!=0)){ bt_ev("phone %d",ph,0); if(ph&&cn.usb==C_DAC) bt_off(1); else bt_phone(ph); }
     if(hp_!=bo_on){ bo_on=hp_; bt_ev("headphones %d, codec rate %d",hp_,BT.rate); if(!hp_&&!cn.bt) song_pause(); apd(hp_?"out bt":"out card"); ui_dirty(); }      /* headphones gone: the music stops, it must not come out of the socket all at once */
-    static int up; if(BT.up!=up){ up=BT.up; if(up) snd_volume(); } }
+    /* Re-send on phone handoff even if a quick service restart was missed. */
+    static int up;
+    if(BT.up&&(!up||entering)){ snd_volume(); snd_filter(); }
+    up=BT.up;
+}
 static void bt_line(char*b){ char k[24]; *b=0; if(!*BT.codec||BT.codec[0]=='-') return; b+=sprintf(b,"%s",BT.codec); if(BT.rate>=8000){ khz(k,BT.rate); sprintf(b," · %s",k); } }

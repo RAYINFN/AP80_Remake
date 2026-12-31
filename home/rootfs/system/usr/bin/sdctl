@@ -1,0 +1,21 @@
+#!/bin/sh
+# The SD card: sdctl mount | umount
+SD=/mnt/sd_0
+L=/tmp/sd.lock
+on() { grep -q " $SD " /proc/mounts; }
+i=0; while ! mkdir $L 2>/dev/null; do i=$((i+1)); [ $i -gt 30 ] && break; sleep 1; done
+trap 'rmdir $L 2>/dev/null' EXIT
+case "$1" in
+mount)
+    on && exit 0
+    [ -d /sys/block/mmcblk0 ] || exit 1
+    mkdir -p $SD
+    for d in /dev/mmcblk0p1 /dev/mmcblk0; do
+        [ -b $d ] || continue
+        mount -t vfat,exfat -o iocharset=utf8 $d $SD 2>/dev/null || mount -t vfat,exfat,ntfs $d $SD 2>/dev/null || ntfs-3g $d $SD 2>/dev/null || continue
+        exit 0
+    done
+    exit 1 ;;
+umount) on || exit 0; sync; umount $SD || umount -l $SD ;;
+esac
+exit $?

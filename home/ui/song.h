@@ -11,4 +11,4 @@ int  is_fav(const struct sref*s); void fav_set(const struct sref*s,int on),song_
 int  play_list(struct list_*l,int i); void play_file(const char*path),play_mode(int m); void play_go(int i); struct list_*queue(void); extern int queue_gen;
 void player_mode(int bt);      /* a phone came or went (app_player.c) */
 /* the sound service */
-void apd(const char*f,...) __attribute__((format(printf,1,2))); int apd_up(void); void snd_volume(void),snd_eq(void),snd_all(void),song_keep(int now); extern struct aps{ int st,idx,n,ended,bad,ser,src,bt,pos,rate,src_rate,bits,br,lrc,len,dry,fm,rssi,snr,busy,at,ok,nst,sta[60],ur,ub; u32 t; char kind[16],path[1100]; } AP;
+void apd(const char*f,...) __attribute__((format(printf,1,2))); int apd_up(void); void snd_volume(void),snd_filter(void),snd_eq(void),snd_all(void),song_keep(int now); extern struct aps{ int st,idx,n,ended,bad,ser,src,bt,pos,rate,src_rate,bits,br,lrc,len,dry,fm,rssi,snr,busy,at,ok,nst,sta[60],ur,ub; u32 t; char kind[16],path[1100]; } AP;

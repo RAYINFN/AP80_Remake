@@ -18,7 +18,13 @@ static const u8 vt[2][101]={{255,188,178,168,158,154,150,146,142,138,136,134,132
 /* the line output has a fixed volume. Balance: the other side becomes quieter, 1 dB a step */
 void snd_volume(void){ int v=vol_get(),lo=lineout(),g=gset(21)!=0,l,r; if(lo) l=r=vt[1][95]; else { l=r=vt[g][CLAMP(v,0,100)]; int b=CLAMP(gset(20),-10,10); if(v){ if(b>0) l=MIN(l+2*b,254); else r=MIN(r-2*b,254); } } int port=lo?1:2; static int o[4]={-1,-1,-1,-1}; int q[4]={l,r,port,v}; (void)o; apd("vol %d %d %d",l,r,port); char c[60]; snprintf(c,60,"vol %d %d %d %d",q[0],q[1],q[2],q[3]); bt_cmd(c); }
 void snd_eq(void){ char b[200]; int n=0,k=CLAMP(gset(24),0,8); for(int i=0;i<10;i++) n+=snprintf(b+n,200-n," %d.%d",eq_at(k,i)/2,0); n=0; for(int i=0;i<10;i++){ int v=eq_at(k,i); n+=snprintf(b+n,200-n," %s%d.%d",v<0?"-":"",(v<0?-v:v)/2,(v&1)*5); } apd("eq %d %d%s",gset(57)!=0,eq_pre(k),b); }
-void snd_all(void){ snd_volume(); snd_eq(); apd("filter %d",gset(33)); apd("mode %d",gset(26)&3); apd("soft %d",gset(50)!=0); apd("rg %d",gset(48)); apd("rsens %d",gset(76)!=0); apd(bt_out()?"out bt":"out card"); snd_source(); }
+void snd_filter(void){
+    char cmd[24];
+    snprintf(cmd,sizeof cmd,"filter %d",gset(33));
+    apd("%s",cmd);
+    bt_cmd(cmd);
+}
+void snd_all(void){ snd_volume(); snd_eq(); snd_filter(); apd("mode %d",gset(26)&3); apd("soft %d",gset(50)!=0); apd("rg %d",gset(48)); apd("rsens %d",gset(76)!=0); apd(bt_out()?"out bt":"out card"); snd_source(); }
 /* ---- ground: the colours of the cover, far out of focus and dark enough for white letters ---- */
 #define GX 13
 #define GY 17

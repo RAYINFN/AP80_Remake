@@ -1,0 +1,9 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+[ -f /tmp/start.ok ] || exit 0
+/etc/init.d/S90_perf stop
+/etc/init.d/S40bt_init stop
+umask 077
+dd if=/dev/urandom of=/data/.random-seed.new bs=512 count=1 2>/dev/null &&
+    mv /data/.random-seed.new /data/.random-seed
+sync
