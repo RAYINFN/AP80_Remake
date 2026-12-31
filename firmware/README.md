@@ -5,8 +5,9 @@
 | `official/2.3/update.upt` | 上传的两个分卷解压所得官方原件。包内版本日期为 2021-01-20，供 setup.sh 使用。 |
 | `experimental/audio-scheduling/update.upt` | 以仓库 4.1.2 系统为基础的调度测试版。保留原版内核和 U-Boot，未包含恢复分区。 |
 | `experimental/rootfs-phase1/update.upt` | [精简 RootFS 实验版](../home/rootfs/README.md)，沿用音频调度版和官方内核，不含恢复分区。 |
+| `experimental/rootfs-phase1b/update.upt` | [空闲调度实验版](../home/rootfs/README.md)，采用静态 UI 守护程序，沿用官方内核，不含恢复分区。 |
 
-**测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。两个目录的文件同名，不要混放。
+**测试版尚未在实体播放器上验证。** 包内版本号仍是 4.1.2，请按目录和校验值区分。进入对应目录执行 `sha256sum -c SHA256SUMS`。各目录的文件同名，不要混放。
 
 ## 重建测试版
 

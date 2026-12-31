@@ -5,6 +5,7 @@
 #include "apps.h"
 #include "shell.h"
 #include "back.h"
+#include "song.h"
 struct pfd{ int fd; short ev,re; };
 /* ---- fingers: everything the driver has is taken at once; one position per frame, for the time of the frame ---- */
 struct iev{ long s,us; u16 type,code; int val; }; struct smp{ int x,y; i64 t; };
@@ -42,7 +43,11 @@ int main(int c,char**v){ scr_init(); boot_begin(); devs_open(); sys_init(); ui_i
         int w=250;
         if(s_screen()){
             ui_frame();
-            int left=100-(int)(msnow()-t0);
+            /* Keep the fast path for audio, device transitions and pending commands.
+             * On an empty, idle player poll still wakes immediately for input. */
+            int idle = !N.has && !N.play && !poll_soon && apd_up() &&
+                       !bt_get() && !con_busy() && !radio_on();
+            int left=(idle ? 200 : 100)-(int)(msnow()-t0);
             w=tc.on?4:ui_wait();
             if(w<0||w>left) w=MAX(0,left);
         }

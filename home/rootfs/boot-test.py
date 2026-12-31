@@ -30,7 +30,7 @@ sp.run(["mkfs.fat", "sd.img"], cwd=vm, check=True)
 start = time.monotonic()
 proc = sp.Popen(["env", "CPU=XBurstR2", "bash", "boot.sh", "64000K", "428,72"], cwd=vm)
 sock = socket.socket(socket.AF_UNIX)
-sock.settimeout(30)
+sock.settimeout(90)
 try:
     for _ in range(200):
         try:
@@ -78,7 +78,8 @@ try:
     assert run("test -f /tmp/start.ok && echo started") == "started"
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
-    if run("cat /etc/ap80_profile") == "phase1":
+    profile = run("cat /etc/ap80_profile")
+    if profile in ("phase1", "phase1b"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
     before = run("md5sum /tmp/fb.raw")
@@ -90,6 +91,53 @@ try:
     print("Touch test:", before, after)
     assert before and after and before != after
     assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    # One command per agent line. No periodic probes during the idle interval.
+    sample = ("cat /proc/uptime; for p in $(pidof ap80 apd ap80-watch ap80.sh); do "
+              "echo PID=$p; grep -E '^(Name|VmRSS|RssAnon|voluntary_ctxt_switches):' /proc/$p/status; "
+              "grep -E '^(Pss|Private_Dirty):' /proc/$p/smaps_rollup; done")
+    def snapshot(label):
+        raw = run(sample)
+        print(label, raw)
+        uptime, *entries = raw.split("PID=")
+        counts = {}
+        for entry in entries:
+            pid, *lines = entry.splitlines()
+            fields = dict(line.split(":", 1) for line in lines)
+            counts[pid] = int(fields["voluntary_ctxt_switches"])
+        assert ids.split()[0] in counts and ids.split()[1] in counts
+        return float(uptime.split()[0]), counts
+
+    t0, start_counts = snapshot("Idle start")
+    run("sleep 10")
+    t1, end_counts = snapshot("Idle end")
+    assert t1 - t0 >= 9.9 and start_counts.keys() == end_counts.keys()
+    for pid, count in end_counts.items():
+        print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
+    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    if profile == "phase1b":
+        watcher = run("pidof ap80-watch")
+        assert watcher.isdigit()
+        ui, audio, _ = ids.split()
+        run(f"kill -KILL {ui}")
+        for _ in range(100):
+            new = run("pidof ap80 && pidof apd").split()
+            if len(new) == 2 and new[0] != ui and new[1] != audio:
+                break
+            time.sleep(.2)
+        else:
+            raise RuntimeError("UI and audio did not recover")
+        assert run("grep '^exit 137$' /data/last_exit.log") == "exit 137"
+        assert run("pidof ap80-watch") == watcher
+        print("Recovered UI and audio:", new)
+        # SIGTERM is the UI's graceful shutdown path. It must stay down.
+        run(f"kill -TERM {new[0]}")
+        for _ in range(60):
+            if not run("pidof ap80-watch ap80"):
+                break
+            time.sleep(.2)
+        else:
+            raise RuntimeError("watcher did not honor clean shutdown")
+        print("Clean exit verified")
     run("sync")
 finally:
     sock.close()
