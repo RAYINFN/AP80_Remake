@@ -1,0 +1,43 @@
+# AP80 精简 RootFS 实验版
+
+适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，内容为 `phase1`。
+
+## 构建边界
+
+使用 Buildroot 2025.02.6 的 `skeleton-custom` 目标组装目录，重新交叉编译 musl 静态 UI，再生成 UBIFS 和 UPT。保留已有 BusyBox init、glibc 2.16、apd、apbt、字体、升级工具、蓝牙及文件系统辅助程序。配置中的 `BR2_INIT_NONE` 表示不再额外安装 init。当前阶段仍依赖基线固件中的二进制文件。不要把 defconfig 直接用于完整的 Buildroot world 构建。
+
+- 删除无调用方的 GNU coreutils 和 timeout 包装脚本，删除缺少 ext2fs 等依赖的 mke2fs 及其别名、mkfs.jffs2、liblzo2 和 libncurses。依赖这些工具的自定义脚本须单独检查。保留 FAT、exFAT、NTFS、UBI 和 NAND 工具。
+- SD 卡仅由播放器启动脚本同步挂载，挂载完成后仍按原顺序恢复备份。保留热插拔路径。存在 fps_test.txt 才启动帧率测试。串口改为按回车启动 shell，BusyBox 仍保留一个等待进程。USB 调试和播放器崩溃恢复保持原样。
+- 脏页后台回写和阻塞阈值分别为 1 MiB、3 MiB，回写检查间隔 2 秒、过期时间 5 秒。修正 swappiness 拼写，设为 10，无交换设备时不影响正常换页。保留 2 MiB 最低空闲内存和 UI 现有的动态内存策略。
+- 模拟器的 mtd3 为 rootfs。恢复探测跳过名称为 rootfs 的分区，其他情况沿用原来的检测。仅在内核提供相应节点时写入 hotplug 和君正复位设置。
+
+## 复现
+
+在 Linux x86-64 上准备干净的 [Buildroot 2025.02.6](https://github.com/buildroot/buildroot/tree/2025.02.6) 源码、Buildroot 主机依赖、项目的 mmcc 和 mipsel-linux-gnu-strip、readelf、7z、fakeroot、mtd-utils、genisoimage、ubi-reader 0.8.16、qemu-user、qemu-system-mips 和 dosfstools。提取工具用该版 ubi-reader 的内部接口核对属主，并在普通用户目录恢复权限。仅用于仓库内已校验的可信镜像。构建路径请避免空格。
+
+在仓库根目录执行以下命令。输出目录和两个测试目录必须尚不存在。可通过环境变量 SEVENZIP 和 FAKEROOT 指定可执行文件路径。
+
+```bash
+bash home/rootfs/build.sh /path/to/buildroot-2025.02.6 /tmp/ap80-build
+python3 home/rootfs/boot-test.py /tmp/ap80-build/iso/SYSTEM.UBI /tmp/ap80-baseline
+python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase1
+```
+
+脚本会核对输入包、内核及 U-Boot，检查 ELF 依赖和脚本解释器，回读 UPT 并比对 UBIFS、文件内容、模式和链接，使用固件自身的加载器检查动态程序。通过后生成 `update.upt` 和 `SHA256SUMS`。UBIFS UUID 和镜像时间戳会影响不同构建的哈希。
+
+启动测试使用仓库预编译的 Malta 内核、64000K 内存、全新模拟 NAND 和空白 FAT 卡，核对挂载、进程稳定性、帧缓冲变化和数据读写。旧 VM 的 `INIT no player` 检查指向已替换的 hiby_player，测试改为直接检查 ap80 和 apd。测试结束后只终止本次启动的 QEMU。
+
+**未经实体机验证。** 真机试验前备份内部存储，确认可用的恢复方式。重点检查冷启动、SD 热插拔、关机写回、蓝牙接收和发送、切歌并发扫描、待机唤醒。保留音频调度版作为回退包。
+
+## 本次验证记录
+
+同一云机器、QEMU 10.0.13、XBurstR2、64000K，每次使用新建的空白模拟存储。计时从启动 QEMU 到检测到 ap80、apd 和非空帧缓冲，六秒后读取 MemAvailable。测试版的第二次构建与第一次回读的文件树内容一致，第四次数据来自最终包。
+
+| 指标 | 基线 | 精简版 |
+| --- | --- | --- |
+| UBIFS 字节数 | 21,839,872 | 20,824,064 |
+| UPT 字节数 | 25,063,424 | 24,047,616 |
+| 启动秒数 | 14.60、14.28、13.50 | 12.63、11.29、11.00、16.29 |
+| MemAvailable（KiB） | 9596、10948、9876 | 9912、9580、10360、9664 |
+
+启动中位数从 14.28 秒降至 11.96 秒，但区间重叠，宿主机负载会影响结果。未见稳定的内存收益。最终包通过 55 个 ELF 的静态依赖检查、36 个动态程序的加载器检查、两次 UBIFS 挂载检查（根目录和数据分区）、模拟 FAT 卡挂载、数据写入、触摸后的帧缓冲变化和进程稳定性检查。未在实体机测量音频中断、续航或闪存寿命。
