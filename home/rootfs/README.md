@@ -1,6 +1,6 @@
 # AP80 精简 RootFS 实验版
 
-适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase3`，前一版 `phase2` 对应提交 `4ce0f6c`。 `phase1b` 对应提交 `6a6116b`。旧版 `phase1` 对应提交 `cca2e66`。
+适用于初代 AP80。输入为本仓库的官方 2.3 包和 `4b8edc2` 的音频调度测试包。构建过程不修改这两个包，不包含恢复分区。包内仍显示 4.1.2，可通过 `/etc/ap80_profile` 确认测试版，当前构建为 `phase4`，前一版 `phase3` 对应提交 `5c3d76c`。 `phase2` 对应提交 `4ce0f6c`。 `phase1b` 对应提交 `6a6116b`。旧版 `phase1` 对应提交 `cca2e66`。
 
 ## 构建边界
 
@@ -22,7 +22,7 @@
 ```bash
 bash home/rootfs/build.sh /path/to/buildroot-2025.02.6 /tmp/ap80-build
 python3 home/rootfs/boot-test.py /tmp/ap80-build/iso/SYSTEM.UBI /tmp/ap80-baseline
-python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase3
+python3 home/rootfs/boot-test.py /tmp/ap80-build/system.ubifs /tmp/ap80-phase4
 ```
 
 脚本会核对输入包、内核及 U-Boot，检查 ELF 依赖和脚本解释器，回读 UPT 并比对 UBIFS、文件内容、模式和链接，使用固件自身的加载器检查动态程序。通过后生成 `update.upt` 和 `SHA256SUMS`。UBIFS UUID 和镜像时间戳会影响不同构建的哈希。
@@ -89,3 +89,25 @@ mmcc -static -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
     home/ui/t/frames.c /tmp/ap80-build/ui/on/{ui,render}.o -lm -o /tmp/ap80-frames
 qemu-mipsel /tmp/ap80-frames
 ```
+
+## phase4 动画目标 60 fps
+
+- 按单调时钟维护下一帧的绝对时间，三个间隔共 50,000 微秒。绘制和等待显示缓冲的耗时计入本帧，连续重绘时只等待剩余时间。输入可提前唤醒 poll，同一帧内的多次更新合并绘制。超时一帧以上重新计时，避免连续补帧。保留静态画面休眠和触摸命中前强制重绘。
+- 页面推入时，连续复制新页面，成块处理背景暗度，只有阴影边缘需要逐列处理。缩放内循环每次处理一条 32 字节缓存行。保持上一版蓝牙优先级策略。
+- 回读文件树相对 phase3 仅改变 ap80 和版本标记。包大小 24,174,592 字节，内核与 U-Boot 和官方 2.3 逐字节一致。
+
+在仓库根目录运行上一节的画面测试和以下计时测试。
+
+```bash
+for test in cadence pacing; do
+    mmcc -static -O2 "home/ui/t/$test.c" -o "/tmp/ap80-$test" && qemu-mipsel "/tmp/ap80-$test" || exit 1
+done
+```
+
+MIPS QEMU 虚拟时钟测试的 60,000 个间隔累计 1,000 秒，覆盖计时器回绕、输入提前唤醒和超时恢复。使用真实单调时钟和 poll，模拟每帧 2 至 13 毫秒工作量，单次测试 300 个间隔平均 60.01 Hz，超过 20 毫秒的间隔为 0。该测试用休眠模拟负载，不含实际绘制、LCD 传输和蓝牙并发。另通过 3,840 组缩放、65,537 个进度值、16 毫秒与 1/60 秒两组弹簧轨迹的像素对比。
+
+### 真机测量
+
+固件内置可选的 fps_test.sh。备份数据并确认有可用恢复方式后再试机。在 SD 卡根目录创建空文件 `fps_test.txt`，重启进入系统。脚本启动 20 秒后开始采样，连续滑动主屏 60 秒，结束后读取卡根目录的 `fps_result.txt`。分别测试空闲、蓝牙接收和耳机发送。测试结束后删除触发文件。
+
+`TE_Hz` 是面板同步脉冲频率，`LCD_fps` 是按 LCD 中断估算的提交帧率。静止和重复画面会跳过提交。只有实际测量才能判断面板是否支持 60 Hz 以及连续动画能否稳定达到 60 fps。

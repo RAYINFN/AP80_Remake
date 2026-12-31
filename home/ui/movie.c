@@ -16,7 +16,18 @@ static void cp(u32*d,const u32*s,int n){ if(n<=0) return; for(;n&&AL(d);n--) *d+
 static void dl(u32*d,const u32*s,int n,u32 m){ if(m>=256){ cp(d,s,n); return; } for(;n>0&&AL(d);n--) *d++=dm(*s++,m); for(;n>=8;n-=8,d+=8,s+=8){ PF(s+32); PL(d); for(int i=0;i<8;i+=4){ u32 a=s[i],b=s[i+1],c=s[i+2],e=s[i+3]; d[i]=dm(a,m); d[i+1]=dm(b,m); d[i+2]=dm(c,m); d[i+3]=dm(e,m); } } for(;n>0;n--) *d++=dm(*s++,m); }
 static void ml(u32*d,const u32*p,const u32*q,int n,u32 a){ if(a>=256){ cp(d,q,n); return; } if(!a){ cp(d,p,n); return; } int fresh=scr_q&&d!=q&&d!=p; for(;n>0&&AL(d);n--) *d++=mx(*p++,*q++,a); for(;n>=8;n-=8,d+=8,p+=8,q+=8){ PF(p+24); PF(q+24); if(fresh) LINE_(d); for(int i=0;i<8;i+=2){ u32 x=p[i],y=q[i],z=p[i+1],w=q[i+1]; d[i]=mx(x,y,a); d[i+1]=mx(z,w,a); } } for(;n>0;n--) *d++=mx(*p++,*q++,a); }
 /* column u (16.16) of a picture, n pixels from v on in steps of dv */
-static void sc(u32*d,const u32*p,int u,int v,int dv,int n){ int x=u>>16; if(x>359) x=359; if(x<0) x=0; const u32*s=LN(p,x); if(dv==65536){ cp(d,s+(v>>16),n); return; } for(;n>0&&AL(d);n--,v+=dv) *d++=s[v>>16]; for(;n>=4;n-=4,d+=4){ if(!AL(d)&&n>=8) PL(d); u32 a=s[v>>16]; v+=dv; u32 b=s[v>>16]; v+=dv; u32 c=s[v>>16]; v+=dv; u32 e=s[v>>16]; v+=dv; d[0]=a; d[1]=b; d[2]=c; d[3]=e; } for(;n>0;n--,v+=dv) *d++=s[v>>16]; }
+static void sc(u32*d,const u32*p,int u,int v,int dv,int n){ int x=u>>16; if(x>359) x=359; if(x<0) x=0; const u32*s=LN(p,x); if(dv==65536){ cp(d,s+(v>>16),n); return; } for(;n>0&&AL(d);n--,v+=dv) *d++=s[v>>16]; /* One complete cache line per iteration. */
+    for(;n>=8;n-=8,d+=8){
+        PL(d);
+        for(int i=0;i<8;i+=4){
+            u32 a=s[v>>16]; v+=dv;
+            u32 b=s[v>>16]; v+=dv;
+            u32 c=s[v>>16]; v+=dv;
+            u32 e=s[v>>16]; v+=dv;
+            d[i]=a; d[i+1]=b; d[i+2]=c; d[i+3]=e;
+        }
+    }
+    for(;n>0;n--,v+=dv) *d++=s[v>>16]; }
 static int last; static struct pic*PA,*PB,*PC; static int lvl; static int kind,on_,prio,lo,odd; static float F[4]; static u32 lnA[480],lnB[480];
 static struct{ int lv; struct{ s16 a,b; } k[360]; } W[2];      /* what each buffer holds: PA at brightness lv except for the lines a..b-1 of every column */
 static int slow,held,still,bad; static u32 fr;
@@ -33,7 +44,17 @@ static void ground(u32*o,int b,int c,int t0,int t1,int dk){ u32*d=LN(o,c); const
 /* round corners: rows of column i of w that are not covered (up to *k0) or covered in part (up to *k1) at either end; the values lie in cv[r*row] */
 static const u8*inset(int i,int w,int r,int*k0,int*k1){ int q=i<w-1-i?i:w-1-i; *k0=*k1=0; const u8*m; if(q>=r||!(m=r_corner(r))) return 0; m+=q; int k=0; while(k<r&&!m[k*r]) k++; *k0=k; while(k<r&&m[k*r]<255) k++; *k1=k; return m; }
 static void d_sheet(u32*o,int b,int sig){ int off=sig&511,dk=256-(sig>>9)*24,r=MIN(26,off); if(r<0) r=0; for(int c=359;c>=0;c--){ int k0,k1; const u8*m=inset(c,360,r,&k0,&k1); int t0=MIN(off+k0,480); ground(o,b,c,t0,480,dk); u32*d=LN(o,c)+off; const u32*s=LN(PB->px,c),*g=LN(PA->px,c)+off; for(int k=k0;k<k1&&off+k<480;k++) d[k]=mx(dm(g[k],dk),s[k],m[k*r]); cp(d+k1,s+k1,480-off-k1); } W[b].lv=dk; }
-static void d_push(u32*o,int b,int sig){ int x=sig&511,s=(sig>>9)&127,dk=256-(sig>>16)*16; for(int c=359;c>=0;c--){ u32*d=LN(o,c); if(c>=x){ cp(d,LN(PB->px,c-x),480); continue; } int q=x-c; dl(d,LN(PA->px,c+s),480,q<10?dk*(206+5*q)>>8:dk); } W[b].lv=-1; }
+static void d_push(u32*o,int b,int sig){
+    int x=sig&511, shift=(sig>>9)&127, dk=256-(sig>>16)*16;
+    /* Columns are contiguous in reverse order. Only the leading shadow
+     * varies by column, so copy and dim the two large spans in bulk. */
+    cp(o,PB->px+480*x,480*(360-x));
+    int c=x-1;
+    for(;c>=0 && x-c<10;c--)
+        dl(LN(o,c),LN(PA->px,c+shift),480,dk*(206+5*(x-c))>>8);
+    if(c>=0) dl(LN(o,c),LN(PA->px,c+shift),480*(c+1),dk);
+    W[b].lv=-1;
+}
 static void d_zoom(u32*o,int b,float t){ float x=F[0]*(1-t),y=F[1]*(1-t),w=F[2]+(360-F[2])*t,h=F[3]+(480-F[3])*t; int r=(int)((1-t*t*t)*27+.5f); int X=(int)(x+.5f),Y=(int)(y+.5f),w_=(int)(x+w+.5f)-X,h_=(int)(y+h+.5f)-Y; if(X+w_>360) w_=360-X; if(Y+h_>480) h_=480-Y;
     int dk=256-(lo?0:(int)(t*5+.5f)*22),ca=(int)(CLAMP((t-.04f)/.3f,0,1)*256),du=360*65536/w_,dv=480*65536/h_,iu=(int)(F[2]*65536)/w_,iv=(int)(F[3]*65536)/h_;
     for(int c=359;c>=0;c--){ int i=c-X; if(i<0||i>=w_){ ground(o,b,c,0,0,dk); continue; } int k,k1; const u8*m=inset(i,w_,r,&k,&k1); int t0=Y+k,n=h_-2*k; ground(o,b,c,t0,t0+n,dk); if(n<=0) continue; u32*d=LN(o,c)+t0;

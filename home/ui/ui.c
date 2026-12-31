@@ -4,6 +4,8 @@
 #include "shell.h"
 #include "ime.h"
 #include "movie.h"
+#include "cadence.h"
+static struct cadence clock60;
 #include "apps.h"
 #include "back.h"
 /* ---- looks ---- */
@@ -138,7 +140,7 @@ void ui_touch(int k,int x,int y,i64 t){ ui_now=msnow();
     else if(m==M_BACK){ tr.drag=0; float q=tc.vy; int go=(tr.s.v<.7f&&q>-300)||q>400; tr.s.to=go?0:1; tr.s.vel=-q/480; struct page*p=tr.p; if(p){ if(!go){ tr.closing=0; top_=p; } else if(p->below&&p->below->c==&home_page&&app_of(p->c)>=0){ p->below=0; struct bgtask*t=bg_put(app_of(p->c),p); tr.keep=1; card_of(t,tr.mv==1?mv_pic(1):0); } } }
     else if(!m&&!tc.moved&&!tc.longd){ struct zone z=tc.z; if(!(z.flags&H_STOP)&&x>=z.x0-14&&x<z.x1+14&&y>=z.y0-14&&y<z.y1+14){ tc.fl=z; tc.ft=ui_now|1; ui_after(110); tell(&z,EV_TAP); } else if(z.flags&H_STOP) tell(&z,EV_TAP); } }
 /* the screen goes off: whatever the finger was doing is over, and nothing half done is there when it comes on again */
-void ui_off(void){ if(tr.p) tr_end(); gest_end(); mv_stop(-1); lm=0; memset(&tc,0,sizeof tc); touching=0; shell_off(); }
+void ui_off(void){ clock60.active=0; if(tr.p) tr_end(); gest_end(); mv_stop(-1); lm=0; memset(&tc,0,sizeof tc); touching=0; shell_off(); }
 /* ---- scrolling ---- */
 void scroll_begin(struct scroll*s,int y0,int y1){ s->y0=y0; s->y1=y1; if(!s->on&&!mute){ float m=s->max,b=s->y<0?s->y:s->y>m?s->y-m:0; if(b!=0){ float h=ui_dt*20; b/=1+h+h*h/2; s->v=0; if(b<.6f&&b>-.6f) b=0; s->y=(s->y<0?0:m)+b; ui_dirty(); } else if(s->v!=0){ s->y+=s->v*ui_dt; s->v*=1-MIN(ui_dt*2.95f,.5f); if(s->v<30&&s->v>-30) s->v=0; if(s->y<-30||s->y>m+30) s->v=0; ui_dirty(); } }
     zone(0,0,y0,360,y1-y0,H_SCROLL,s); r_clip(0,y0,360,y1-y0,0); int y=(int)(s->y+(s->y<0?-.5f:.5f)); r_push(0,y0-y,255); }
@@ -179,7 +181,7 @@ void ui_empty(const char*s){ r_ctext(20,320,250,18,th->dim,s); }
 void ui_init(void){ r_setup(); ui_lang(); ui_look(); }
 static void base(void){ draw_nav(); shell_draw(); }
 /* a frame that looks like the one before does not wait for the panel: then the clock sets the pace */
-static int calm;
+
 /* pages and the lock screen move as pictures (movie.c). Gives what ui_frame() gives, -1: nothing of that kind now, the display list is wanted */
  static void shotL(void){ shell_lockas=1; shot(top_,1); shell_lockas=0; } static void shotU(void){ shell_lockas=2; shot(top_,1); shell_lockas=0; }
 static int movie(void){ float q=shell_lockq(); if(q>0){ if(tr.p) tr_end(); if(G.vis||G.mode) gest_end(); if(!lm){ lm=shell_lockfree()&&mv_start(MV_FADE,shotL,shotU,0)?1:2; last=usnow()-12000; } if(lm==1&&!shell_lockfree()){ mv_stop(-1); lm=2; } if(lm==2) return -1; shell_lockzone(); return mv_frame(q); }
@@ -188,7 +190,25 @@ static int movie(void){ float q=shell_lockq(); if(q>0){ if(tr.p) tr_end(); if(G.
 int ui_frame(void){ if(timed&&(int)(msnow()-timer)>=0){ timed=0; dirty=1; } if(tc.ft&&(int)(msnow()-tc.ft)>100){ tc.ft=0; dirty=1; }
     if(tc.down&&!tc.moved&&!tc.mode&&!tc.longd&&(tc.z.flags&H_LONG)){ int d=(int)(msnow()-tc.t0); if(d>=480){ tc.longd=1; if(tell(&tc.z,EV_LONG)==2){ tc.mode=M_DRAG; tell(&tc.z,EV_DRAG); } } else ui_after(481-d); }
     if(G.mode&&G.mode!=GM_MEDIA&&!G.ph&&tc.down&&G.dy<-40){ int d=(int)(msnow()-G.t); if(d>=200) gest_hold(); else ui_after(201-d); }
-    if(!dirty) return 0; u32 n=usnow(); float d=(n-last)/1e6f; last=n; ui_dt=d<0||d>.05f?.016f:d; ui_now=msnow(); dirty=0; for(struct page*p=top_,*q;p;p=q){ q=p->below; if(p->c->tick) p->c->tick(p); } shell_tick(); if(!s_screen()){ if(tr.p) tr_end(); mv_stop(-1); lm=0; calm=1; return 0; } if(mv_on()&&ui_dt>.021f) ui_dt=.021f;
-    nz=0; own=0; own_u=0; int m=movie(); if(m>=0){ calm=!m; return m; } r_begin(); base(); int k=r_end(); calm=!k; return k; }
-int ui_wait(void){ if(dirty){ if(!calm||tc.down) return 0; int d=15-(int)((usnow()-last)/1000); return d<0?0:d>15?15:d; } if(!timed) return -1; int d=(int)(timer-msnow()); return d<0?0:d; }
+    if(!dirty) return 0; u32 n=usnow(); frame_start(&clock60,n); float d=(n-last)/1e6f; last=n; ui_dt=d<0||d>.05f?1.f/60:d; ui_now=msnow(); dirty=0; for(struct page*p=top_,*q;p;p=q){ q=p->below; if(p->c->tick) p->c->tick(p); } shell_tick(); if(!s_screen()){ if(tr.p) tr_end(); mv_stop(-1); lm=0; clock60.active=0; return 0; } if(mv_on()&&ui_dt>.021f) ui_dt=.021f;
+    nz=0; own=0; own_u=0;
+    int m=movie();
+    if(m<0){ r_begin(); base(); m=r_end(); }
+    if(!dirty && !tc.down) clock60.active=0;
+    return m;
+}
+/* Process input immediately, but coalesce updates before the next frame.
+ * A forced hit-test redraw still calls ui_frame directly. */
+int ui_pending(void){ return clock60.active && dirty; }
+int ui_wait(void){
+    if(dirty) return clock60.active ? frame_wait(&clock60,usnow()) : 0;
+    int d=timed ? (int)(timer-msnow()) : -1;
+    if(timed && d<0) d=0;
+    if(tc.down){
+        int touch=frame_wait(&clock60,usnow());
+        if(!touch) touch=4;
+        if(d<0 || touch<d) d=touch;
+    }
+    return d;
+}
 int ui_idle(void){ return !touching&&!tr.p&&!G.vis&&!dirty; }
