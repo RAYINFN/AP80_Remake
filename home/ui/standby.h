@@ -13,29 +13,28 @@ static int power_hold(void){
 }
 
 enum wake_reason { NO_TIMER, STAY_DARK, WAKE_USER, IDLE_OFF };
-enum { POWER_PROBE_SECONDS=120 };
 
-/* No USB enumeration or wake interrupt is guaranteed on a wall charger.
- * Bound the time spent suspended between power samples, without lighting
- * the display or starting the radio on a timer-only wake. */
+/* A periodic alarm can look like a power key on the AP80. Arm the RTC
+ * only for the user's idle power-off deadline, once per suspend. */
 static enum wake_reason standby_wait(int off,u32 busy){
-    for(;;){
+    if(input_waiting() || sys_end || power_hold()) return STAY_DARK;
+    if(off){
         int left=off-(int)(boot_s()-busy);
-        int delay=off && left<POWER_PROBE_SECONDS ? MAX(left,5) : POWER_PROBE_SECONDS;
-        if(!rtc_at(delay)) return NO_TIMER;
+        if(left<=0) return IDLE_OFF;
+        if(!rtc_at(MAX(left,5))) return NO_TIMER;
         if(input_waiting() || sys_end || power_hold()){
             rtc_at(0);
             return STAY_DARK;
         }
-        u32 start=boot_s();
-        int rc=uwrite("/sys/power/state","mem");
-        u32 now=boot_s(),elapsed=now-start;
-        rtc_at(0);
-        if(rc<0 || !elapsed) return STAY_DARK;
-        int held=power_hold();
-        if(input_waiting()) return WAKE_USER;
-        if(held || sys_end) return STAY_DARK;
-        if(off && (int)(now-busy)>=off) return IDLE_OFF;
-        if(elapsed+1<(u32)delay) return WAKE_USER;
     }
+    u32 start=boot_s();
+    int rc=uwrite("/sys/power/state","mem");
+    u32 now=boot_s();
+    if(off) rtc_at(0);
+    if(rc<0 || now==start) return STAY_DARK;
+    int held=power_hold();
+    if(input_waiting()) return WAKE_USER;
+    if(held || sys_end) return STAY_DARK;
+    if(off && (int)(now-busy)>=off) return IDLE_OFF;
+    return WAKE_USER;
 }

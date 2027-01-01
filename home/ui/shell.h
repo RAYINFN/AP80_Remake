@@ -14,7 +14,7 @@ struct bgtask{ int app; struct page*top; struct image im; }; int task_n(void); s
 void app_go(int app);                                                     /* to a program: back out of the background, or started */
 void nav_over(const struct page*p);                                       /* what the next opened page is seen to come over, when that is not the page below it */
 int  nav_bring(int app,int nav,const float*from); struct page*nav_base(void);
-int home_show(int app,float*rect),home_busy(void); void home_start(int app); const char*home_name(int app);
+void home_first(void); int home_show(int app,float*rect),home_busy(void); void home_start(int app); const char*home_name(int app);
 /* ---- movements at the edges ---- the bar at the lower edge (task.c, ui.c): up = home, up and held = the programs in the background; with music the first one shows its card */
 #define BARZ 450      /* the rows from here on belong to the bar when a finger moves */
 int  gest_ev(void*u,struct ev*e); int edge_back(int*side,int*y,float*q);

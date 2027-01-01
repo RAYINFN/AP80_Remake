@@ -6,7 +6,7 @@ typedef unsigned u32;
 #define MAX(a,b) ((a)>(b)?(a):(b))
 static struct { int plug; } cn;
 static int status,usb,key,sys_end,timer_fail,mem_fail;
-static int sleeps,connect_at,press_at;
+static int sleeps,connect_at,press_at,rtc_calls;
 static u32 now,alarm_s,early;
 static int bat_reg(int reg,int *q){
     assert(reg==0);
@@ -17,13 +17,14 @@ static int ulive(void){ return usb; }
 static int input_waiting(void){ return key; }
 static u32 boot_s(void){ return now; }
 static int rtc_at(u32 sec){
+    rtc_calls++;
     if(timer_fail) return 0;
     alarm_s=sec;
     return 1;
 }
 static int uwrite(const char *file,const char *value){
     assert(!strcmp(file,"/sys/power/state") && !strcmp(value,"mem"));
-    assert(alarm_s && alarm_s<=120 && ++sleeps<10);
+    assert(++sleeps==1);
     if(mem_fail) return -1;
     now+=early?early:alarm_s;
     if(sleeps==connect_at) status=0x20;
@@ -35,7 +36,7 @@ static int uwrite(const char *file,const char *value){
 static void reset(void){
     assert(!alarm_s);
     status=usb=cn.plug=key=sys_end=timer_fail=mem_fail=0;
-    now=early=sleeps=connect_at=press_at=0;
+    now=early=sleeps=connect_at=press_at=rtc_calls=0;
 }
 int main(void){
     for(int i=0;i<256;i++)
@@ -52,8 +53,9 @@ int main(void){
     usb=1;
     assert(standby_wait(0,0)==STAY_DARK && !sleeps);
     reset();
-    connect_at=2;
-    assert(standby_wait(0,0)==STAY_DARK && now==240 && power_blocked);
+    early=3600;
+    press_at=1;
+    assert(standby_wait(0,0)==WAKE_USER && now==3600 && !rtc_calls);
     reset();
     connect_at=1;
     assert(standby_wait(60,0)==STAY_DARK && now==60);
@@ -68,10 +70,17 @@ int main(void){
     early=10;
     assert(standby_wait(0,0)==WAKE_USER);
     reset();
-    assert(standby_wait(300,0)==IDLE_OFF && now==300 && sleeps==3);
+    assert(standby_wait(300,0)==IDLE_OFF && now==300 && sleeps==1 && rtc_calls==2);
     reset();
     timer_fail=1;
-    assert(standby_wait(0,0)==NO_TIMER && !sleeps);
+    assert(standby_wait(300,0)==NO_TIMER && !sleeps);
+    reset();
+    timer_fail=1;
+    early=240;
+    assert(standby_wait(0,0)==WAKE_USER && !rtc_calls);
+    reset();
+    now=90;
+    assert(standby_wait(600,0)==IDLE_OFF && now==600 && rtc_calls==2);
     reset();
     mem_fail=1;
     assert(standby_wait(0,0)==STAY_DARK && sleeps==1);

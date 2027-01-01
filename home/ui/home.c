@@ -31,6 +31,12 @@ static int event(struct page*p,struct ev*e){ static float p0; int page=pg.to>.5f
     else if(e->t==EV_LONG&&!E.on){ memset(&E,0,sizeof E); E.on=1; E.drag=-1; for(int k=0;k<HN;k++){ float x,y; slot(place(k),&x,&y); E.px[k].v=x; E.py[k].v=y; } return e->id<HN?2:1; } else if(e->t==EV_TAP){ if(e->id==1001){ E.on=0; save(); } else if(e->id<HN&&!E.on){ int i=place(e->id); nav_from(i%2*CW+42-0,48+i/2%2*CH+24,96,96,e->id); app_go(e->id); } }
     else if(E.on&&e->id<HN){ if(e->t==EV_DRAG){ E.drag=e->id; E.x=e->x; E.y=e->y; int side=e->x>336&&!page?1:e->x<24&&page?-1:0; if(!side) E.edge=0; else if(!E.edge) E.edge=ui_now|1; int c=e->x<CW?0:1,r=e->y<48+CH?0:1,s=MIN(page*4+r*2+c,HN-1),o=place(e->id); if(s!=o&&!side){ int v=ord[o]; if(o<s) memmove(ord+o,ord+o+1,s-o); else memmove(ord+s+1,ord+s,o-s); ord[s]=v; } } else if(e->t==EV_UP) E.drag=-1; } return 1; }
 /* where a program goes to when it is left: to its icon, or, when that lies on the other page, to the middle of the screen (0). -1: only an end to arranging */
+void home_first(void){
+    pg.to=0;
+    pg.vel=0;
+    ui_dirty();
+}
+
 int home_show(int k,float*f){ load(); if(E.on){ E.on=0; save(); } if(k<0||k>=HN) return 0; int i=place(k); if(i/4!=(pg.to>.5f)){ f[0]=132; f[1]=184; f[2]=96; f[3]=128; return 0; } pg=(struct spring){i/4,i/4,0}; f[0]=i%2*CW+42; f[1]=48+i/2%2*CH+24; f[2]=f[3]=96; return 1; } int home_busy(void){ return E.on; }
 void home_start(int k){ if(k>=0&&k<HN) P[k].open(); } const char*home_name(int k){ return k<0||k>=HN?"":T(P[k].zh,P[k].en); }
 static void tick(struct page*p){ if(E.on&&E.edge&&E.drag>=0){ if(ui_now-E.edge>550){ pg.to=pg.to>.5f?0:1; E.edge=0; } else ui_after(100); } }

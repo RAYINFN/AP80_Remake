@@ -381,7 +381,7 @@ static int rtc_at(u32 sec){
     return uwrite(WALARM,b)==0;
 }
 
-static u32 sleep_retry;
+static int alarm_failed;
 static void go_sleep(int off){
     keep_all();
     apd("card 0");
@@ -392,7 +392,7 @@ static void go_sleep(int off){
     S0(4036);
     u32 start=boot_s();
     enum wake_reason reason=standby_wait(off,busy_s);
-    if(reason==NO_TIMER) sleep_retry=msnow()|1;
+    if(reason==NO_TIMER) alarm_failed=1;
     snd_source();
     bt_ev("slept %d s",boot_s()-start,0);
     if(reason==IDLE_OFF && !power_hold()){ pw_go(0); return; }
@@ -422,8 +422,8 @@ static void sleep_pass(u32 n){
     if(lit && (int)(n-idle_t)<=2000) busy_s=boot_s();
     int off=gset(11)?gset(12)*60:0;
     int due=off && (int)(boot_s()-busy_s)>=off;
-    if(sleep_retry && (u32)(n-sleep_retry)>=120000) sleep_retry=0;
-    int sleep=!sleep_retry && !lit && gset(69) && !scr_sim &&
+    if(lit || !off) alarm_failed=0;
+    int sleep=!alarm_failed && !lit && gset(69) && !scr_sim &&
               (int)(n-dark_t)>15000 && (int)(n-key_t)>15000;
     if(!due && !sleep) return;
     if(power_hold()){
