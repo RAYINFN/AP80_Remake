@@ -4,6 +4,7 @@
  * changed. Things that can be touched are announced while they are drawn (hit), so there is no second description of the layout.
  * ui_dirty() asks for one more frame, a movement asks for the next one by itself. */
 #pragma once
+#define NAV_Y 428
 #include "gfx.h"
 /* ---- language and looks ---- */
 extern int zh; const char*T(const char*z,const char*e);
@@ -33,8 +34,8 @@ void scroll_begin(struct scroll*s,int y0,int y1); void scroll_end(struct scroll*
 struct page; enum{ PF_ROOT=1,PF_PIC=2,PF_NOBAR=4,PF_FULL=8,PF_SHEET=16,PF_GUIDE=32 };   /* no way back by a swipe / picture up to the edge, white status bar */
 enum{ NAV_PUSH,NAV_ZOOM,NAV_SHEET,NAV_FADE,NAV_NONE };
 struct pclass{ const char*name; int flags; void(*open)(struct page*p); void(*close)(struct page*p); void(*draw)(struct page*p); int(*event)(struct page*p,struct ev*e); void(*tick)(struct page*p); };
-struct page{ const struct pclass*c; struct page*below; int a,b; void*d; struct scroll s; int nav; float from[4]; int icon; };
-struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),nav_home(void); struct page*nav_top(void); struct page*nav_find(const struct pclass*c); int nav_moving(void); void nav_replace(const struct pclass*c,int a); void nav_from(int x,int y,int w,int h,int icon); void nav_drop(struct page*p);
+struct page{ const struct pclass*c; struct page*below; int a,b; void*d; struct scroll s; int nav; };
+struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),nav_home(void); struct page*nav_top(void); struct page*nav_find(const struct pclass*c); int nav_moving(void); void nav_replace(const struct pclass*c,int a); void nav_drop(struct page*p);
 struct page*nav_has(const struct pclass*c);      /* only among the pages of the program in front */
 /* ---- controls ---- */
 enum{ HD_HOME,HD_BACK,HD_CLOSE };

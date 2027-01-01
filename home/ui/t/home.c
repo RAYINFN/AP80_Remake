@@ -1,33 +1,27 @@
-/* Exercise the actual gesture-release handler and desktop page spring. */
 #include "../ui.c"
 #include "../home.c"
 #include <assert.h>
 
-static void release(int dy,int vy,int visible){
-    struct ev e={.t=EV_PAN1,.dy=dy,.vy=vy};
-    G.mode=GM_HOME;
-    G.home=1;
-    G.vis=visible;
-    G.ph=0;
-    gest_ev(NULL,&e);
-    assert(G.mode==0 && G.ph==(visible?GP_BACK:0));
-}
+extern const struct pclass home_page;
+static int closed;
+static void count_close(struct page*p){ closed++; }
+static const struct pclass test_page={.name="test",.close=count_close};
 
 int main(void){
-    ui_dt=1.f/60;
-    for(int visible=0;visible<=1;visible++){
-        pg=(struct spring){1,1,0};
-        release(-10,-200,visible);
-        assert(pg.to==1);
-        release(-80,0,visible);
-        assert(pg.to==0 && pg.v==1);
-        for(int i=0;i<90;i++) spring(&pg,15);
-        assert(pg.v==0);
-        release(-80,0,visible);
-        assert(pg.to==0 && pg.v==0);
-        pg=(struct spring){.8f,1,3};
-        release(-20,-400,visible);
-        assert(pg.to==0 && pg.vel==0);
-    }
-    puts("OK: home swipe, cancelled swipe, fling and no snapshot");
+    struct page *root=nav_open(&home_page,0,NAV_NONE);
+    assert(root && root==nav_top());
+    nav_back();
+    assert(nav_top()==root);
+    settings_open();
+    struct page *settings=nav_top();
+    assert(settings->below==root);
+    nav_open(&test_page,1,NAV_PUSH);
+    nav_replace(&test_page,2);
+    assert(closed==1 && nav_top()->a==2 && nav_top()->below==settings);
+    nav_back();
+    assert(closed==2 && nav_top()==settings);
+    nav_open(&test_page,3,NAV_PUSH);
+    nav_home();
+    assert(closed==3 && nav_top()==root && !nav_has(&test_page));
+    return 0;
 }

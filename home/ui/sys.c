@@ -133,20 +133,8 @@ static void rem_put(void); static void usb_want(void); static void set_did(int i
 static void rem_put(void){ s_cmd(gset(39)?"for f in $(find /sys/devices/platform -name earpods_adc_sw); do echo on >$f; done 2>/dev/null &":"for f in $(find /sys/devices/platform -name earpods_adc_sw); do echo off >$f; done 2>/dev/null &"); }
 /* headphones pulled out: the music stops */
 static int hp=-1; int s_headset(void){ return hp; } static void hp_pass(u32 n){ static u32 t; if((int)(n-t)<250) return; t=n; char b[8]; int v=uread("/sys/class/switch/headset/state",b,8)<0?-1:atoi(b)!=0; if(v==hp) return; if(hp>0&&!v&&!lineout()&&!bt_out()){ if(N.play&&!N.bt) song_pause(); } hp=v; ui_dirty(); }
-/* ---- task numbers ---- */
-#define TKP 48
-#define TKH 61
-static struct{ int total,free,cach,buf,shm,anon,cpu,n,hn,all; u8 h[TKH]; struct{ int pid,kb; char nm[20]; } p[TKP]; u64 c0,c1; u32 t,tp; } TK;
 static int rdfile(const char*p,char*b,int n){ int f=k_open(p,0,0); if(f<0) return -1; int k=S3(4003,f,b,n-1); k_close(f); if(k<0) k=0; b[k]=0; return k; }
 static int mi_get(const char*b,const char*k){ const char*q=strstr(b,k); return q?atoi(q+strlen(k)):0; }
-static void tk_mem(void){ char b[2048]; if(rdfile("/proc/meminfo",b,sizeof b)>0){ TK.total=mi_get(b,"MemTotal:"); TK.free=mi_get(b,"MemFree:"); TK.buf=mi_get(b,"Buffers:"); TK.cach=mi_get(b,"\nCached:"); TK.shm=mi_get(b,"Shmem:"); TK.anon=mi_get(b,"AnonPages:"); }
-    if(rdfile("/proc/stat",b,sizeof b)>0){ unsigned v[8]={0}; sscanf(b,"cpu %u %u %u %u %u %u %u %u",v,v+1,v+2,v+3,v+4,v+5,v+6,v+7); u64 a=0; for(int i=0;i<8;i++) a+=v[i]; u64 id=v[3]+v[4]; if(TK.c1&&a>TK.c1) TK.cpu=(int)(100-(id-TK.c0)*100/(a-TK.c1)); TK.c0=id; TK.c1=a; } }
-static int tk_used(void){ int u=TK.total-TK.free-TK.buf-TK.cach+TK.shm; return u<0?0:u; }
-static int tk_pc(int kb){ return TK.total>0?(int)(((i64)kb*1000/TK.total+5)/10):0; }
-static void tk_note(void){ if(TK.hn==TKH){ memmove(TK.h,TK.h+1,TKH-1); TK.hn--; } TK.h[TK.hn++]=TK.total>0?(u8)((i64)tk_used()*200/TK.total):0; }
-static void tk_procs(void){ char*l; int c; if(listdir("/proc",&l,&c)<0) return; TK.n=TK.all=0; char*n=l; for(int i=0;i<c;i++,n+=strlen(n+1)+2){ const char*s=n+1; if(*s<'0'||*s>'9') continue; TK.all++; char p[40],b[300]; snprintf(p,40,"/proc/%s/statm",s); if(rdfile(p,b,64)<=0) continue; int sz=0,rs=0; sscanf(b,"%d %d",&sz,&rs); if(rs<=0) continue;
-        snprintf(p,40,"/proc/%s/stat",s); if(rdfile(p,b,300)<=0) continue; char*a=strchr(b,'('),*z=strrchr(b,')'); if(!a||!z) continue; *z=0; int kb=rs*4,k=TK.n; if(k==TKP){ if(kb<=TK.p[k-1].kb) continue; k--; } else TK.n++; while(k>0&&TK.p[k-1].kb<kb){ TK.p[k]=TK.p[k-1]; k--; } TK.p[k].pid=atoi(s); TK.p[k].kb=kb; snprintf(TK.p[k].nm,20,"%s",a+1); } free(l); }
-static const char*tk_name(const char*n){ static const char*const m[][3]={{"ap80","界面","Interface"},{"apd","播放服务","Playback service"},{"apbt","蓝牙服务","Bluetooth"},{"wallconv","图片处理","Pictures"},{"init","系统启动","System start"},{"mdev","设备管理","Device manager"},{"hciattach","蓝牙驱动","Bluetooth driver"},{"sh","命令行","Shell"},{"syslogd","系统日志","System log"},{"klogd","内核日志","Kernel log"},{"getty","登录终端","Login terminal"},{"usbdebug.sh","串口调试","Serial console"}}; for(u32 i=0;i<sizeof m/sizeof m[0];i++) if(!strcmp(n,m[i][0])) return zh?m[i][1]:m[i][2]; return n; }
 /* ---- memory ---- */
 enum{ MM_MIN=2048,MM_FREE=10240,MM_IDLE=6144,MM_CODE=5120 };
 static int mm_put(const char*p,int v){ char b[16]; int f=k_open(p,1,0); if(f<0) return 0; int n=snprintf(b,16,"%d\n",v),r=S3(4004,f,b,n); k_close(f); return r==n; }
@@ -158,7 +146,6 @@ static void mm_pass(void){ static u32 t; static int set=-1,first=1,was; u32 n=ms
     int keep=map>MM_CODE?map:MM_CODE,want=pl||cn.usb||cn.bt?MM_FREE:MM_IDLE,x=fr+file-keep-1024; if(want>x) want=x; int e=want-MM_MIN; e=e<0?0:e&~511; if(set>=0&&e>set-1024&&e<set+1024&&(e||!set)) return;
     if(mm_put("/proc/sys/vm/extra_free_kbytes",e)) set=e; else set=e; }
 /* programs in the background stay as long as there is room */
-static void bg_pass(u32 n){ static u32 t; static int k; if((int)(n-t)<2000) return; t=n; if(!task_n()){ k=0; return; } char b[2048]; if(rdfile("/proc/meminfo",b,sizeof b)<=0) return; int a=mi_get(b,"MemFree:")+mi_get(b,"Buffers:")+mi_get(b,"\nCached:")-mi_get(b,"Shmem:")-mi_get(b,"Mapped:"); if(a>=6000){ k=0; return; } if(++k>1){ k=0; task_trim(); } }
 /* before the cable's other side is told anything: give back what is not needed */
 static void mm_plug(void){ mm_put("/proc/sys/vm/drop_caches",1); }
 
@@ -283,7 +270,7 @@ static void pwr_pass(u32 n){ static u32 t,again,kick; static int sig=-1,up,dn; i
     if(kick&&(int)(n-kick)>=0){ kick=0; if(us&&!ulive()&&uw_want<0) usb_sel(U_KICK); } }
 /* battery low: a dialog, once for each time it runs down, as soon as somebody can see it */
 static void low_cb(int id,struct dlg*d){ dlg_close(); }
-static int free_(void){ static u32 t0; if(!t0) t0=msnow()|1; struct page*p=nav_top(); return (int)(msnow()-t0)>12000&&p&&!(p->c->flags&PF_GUIDE)&&s_screen()&&!s_locked()&&!dlg_on()&&!shell_open()&&!shutting&&!booting_(); }
+static int free_(void){ static u32 t0; if(!t0) t0=msnow()|1; struct page*p=nav_top(); return (int)(msnow()-t0)>12000&&p&&!(p->c->flags&PF_GUIDE)&&s_screen()&&!s_locked()&&!dlg_on()&&!shutting&&!booting_(); }
 static void low_pass(void){ static int told; struct dlg*g=dlg_cur(); int bat=B_.pc>=0&&B_.st!=1&&!B_.in; if(!bat||B_.pc>17){ if(told&&(B_.in||B_.pc>17)) told=0; if(g&&g->fn==low_cb) dlg_close(); return; } if(told||B_.pc>15||!free_()) return; told=1; char b[16]; snprintf(b,16,"%d%%",B_.pc); dlg_new(T("电量低","Battery low"),T("请及时充电。","Please charge the player.")); dlg_add(D_BIG,0,b); dlg_btn(1,1,T("知道了","OK")); dlg_show(low_cb); }
 /* ---- performance mode: 1200 MHz at 1200 mV. ap80oc does it; the file says that it is wanted, and is taken away when a start with it did not get through ---- */
 #define PFF "/data/ap80_perf"
@@ -299,9 +286,6 @@ int al_get(void){ if(!gset(14)) return 6; int v=gset(15),i=0; while(i<5&&al_s[i]
 const char*al_name(int i){ static const char*const z[7]={"30 秒","1 分钟","5 分钟","10 分钟","15 分钟","30 分钟","永不"},*const e[7]={"30 s","1 min","5 min","10 min","15 min","30 min","Never"}; return zh?z[i]:e[i]; }
 static const u8 off_m[6]={10,15,30,60,120,0}; int ao_get(void){ if(!gset(11)) return 5; int v=gset(12),i=0; while(i<4&&off_m[i]<v) i++; return i; } void ao_set(int i){ if(i<5) sset(12,off_m[i]); sset(11,i<5); }
 const char*ao_name(int i){ static const char*const z[6]={"10 分钟","15 分钟","30 分钟","1 小时","2 小时","永不"},*const e[6]={"10 min","15 min","30 min","1 h","2 h","Never"}; return zh?z[i]:e[i]; }
-#define LIGHT "/data/ap80_light"
-static int light_=-1; int s_light(void){ struct kst s; if(light_<0) light_=!k_stat(LIGHT,&s); return light_; }
-void s_light_set(int on){ light_=on; if(on){ int f=k_open(LIGHT,1|0x100,0644); if(f>=0) k_close(f); } else k_unlink(LIGHT); if(gset(82)==(on?0:1)) sset(82,on?1:0); }      /* the reader: a black page becomes a white one, and back; its other colours stay */
 static int lw_=-1; int lockbg(void){ int v=gset(74); if(lw_<0){ struct kst s; lw_=k_stat("/data/ap80_lockwall",&s)>=0; } return v==1&&lw_?3:v; }
 void lockbg_set(int v){ lw_=v==3; if(lw_){ int f=k_open("/data/ap80_lockwall",1|0x100,0644); if(f>=0) k_close(f); } else k_unlink("/data/ap80_lockwall"); sset(74,v==3?1:v); }
 /* ---- about, clock, storage, update: for the settings ---- */
@@ -336,9 +320,6 @@ int upd_room(char*need,char*fr){ struct kst z; if(up_skip||!sd_present()||k_lsta
 int f_list(const char*p,char**o,int*n){ return listdir(p,o,n); } int f_cmp(const char*a,const char*b){ return cmpn(a,b); } int f_mkdir(const char*p){ return k_mkdir(p); } int f_writable(const char*p){ return writable(p); } int f_space(const char*p,u64*a,u64*b){ return freespace(p,a,b); } const char*f_err(int e){ return errstr(e); }
 int fj_go(int op,int n,char**src,const char*dst){ if(job.run) return -1; memset(&job,0,sizeof job); job.op=op; job.n=n; job.src=src; snprintf(job.dst,PMAX,"%s",dst?dst:""); job.run=1; pthread_t th; if(pthread_create(&th,0,worker,0)){ job.run=0; return -12; } pthread_detach(th); return 0; }
 void fj_get(struct fjob*j){ *j=(struct fjob){job.run,job.done,job.scanning,job.ask,job.cancel,job.err,job.nf,job.skipped,job.op,job.cur,job.tot,job.name,job.errname}; } void fj_ans(int a){ job.ask=0; __sync_synchronize(); job.ans=a; } void fj_cancel(void){ job.cancel=1; } void fj_end(void){ if(!job.done) return; for(int i=0;i<job.n;i++) free(job.src[i]); free(job.src); job.src=0; job.n=0; job.run=0; }
-static u32 tk_t,tk_p; void tk_first(void){ TK.hn=0; TK.c1=0; tk_mem(); tk_note(); tk_procs(); tk_t=tk_p=msnow(); }
-void tk_step(int procs){ u32 n=msnow(); if((int)(n-tk_t)>=1000){ tk_t=(int)(n-tk_t)>3000?n:tk_t+1000; tk_mem(); tk_note(); ui_dirty(); } if(procs&&(int)(n-tk_p)>=1500){ tk_p=n; tk_procs(); ui_dirty(); } }
-void tk_get(struct tkinfo*t){ *t=(struct tkinfo){TK.total,TK.free,TK.cach,TK.buf,TK.shm,TK.anon,TK.cpu,TK.n,TK.all,TK.hn,TK.h}; } int tk_proc(int i,struct task*t){ if(i<0||i>=TK.n) return 0; *t=(struct task){TK.p[i].pid,TK.p[i].kb,TK.p[i].nm,tk_name(TK.p[i].nm)}; return 1; }
 
 /* ---- keys ---- the knob, the buttons, the remote on the cable and what headphones send over the air */
 static u32 pw_t,ig_t; static int pw_long; void pw_free(void){} static struct{ int c; u32 t,n; int rem; } hk;
@@ -360,7 +341,7 @@ static void key_rest(u32 n){ for(int i=0;i<nks;i++){ struct kst_*k=KS+i; if(!k->
 u32 key_t; static void key_pass_(u32 n){ key_rest(n); if(pw_t&&!pw_long&&(int)(n-pw_t)>=1000&&(int)(n-ig_t)>900){ pw_long=1; if(!lit){ scr_on(); s_unlock(); } shell_power(); } if(hk.c&&!N.bt&&(int)(n-hk.t)>500+hk.n*250){ hk.n++; int st=hk.n>16?20000:hk.n>6?8000:4000; song_seek(N.pos+(hk.c==163?st:-st)); if(hk.n>400) hk.c=0; } }
 /* ---- power ---- */
 static void spinner(void){ if(shutting) return; shutting=1; if(!lit) scr_power(1); bl_go(1,100); static const char*const v[]={"/usr/bin/lcdctl","spin",0}; if(!scr_sim) run_go(v); }
-static void keep_all(void){ book_keep(); song_keep(1); set_save(1); }
+static void keep_all(void){ song_keep(1); set_save(1); }
 #define FTRY "/data/ap80_fast_try"
 static int ft; void pw_go(int r){ if(!ft&&scr_isquick()) k_unlink(FTRY); keep_all(); apd("quit"); scan_stop(); spinner(); nap(200); S0(4036); static const char*const a[]={"/sbin/poweroff",0},*const b[]={"/sbin/reboot",0}; run_go(r?b:a); }
 void upd_skip(void){ up_skip=1; int f=k_open("/tmp/upkeep.skip",1|0x100,0644); if(f>=0) k_close(f); }
@@ -444,5 +425,5 @@ static void on_crash(int s,siginfo_t*i,void*u){ ucontext_t*c=u; char b[120]; int
 static void on_term(int s){ sys_end=1; }
 void sys_init(void){ { struct sigaction a; memset(&a,0,sizeof a); a.sa_sigaction=on_crash; a.sa_flags=SA_SIGINFO|SA_RESETHAND; sigaction(SIGSEGV,&a,0); sigaction(SIGBUS,&a,0); sigaction(SIGILL,&a,0); sigaction(SIGFPE,&a,0); } signal(SIGPIPE,SIG_IGN); signal(SIGTERM,on_term); signal(SIGHUP,SIG_IGN); set_load(); f_mkdir(UL_DIR); f_mkdir(INT); lib_load(); pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a,32768); pthread_create(&t,&a,bl_thr,0); bl_level(); bl_go(1,300); idle_t=msnow(); busy_s=boot_s(); uwrite("/sys/class/leds/pwr_led/brightness","1"); shell_init(); rem_put(); usb_want(); }
 void sys_pass(void){ u32 n=msnow(); if(sys_end){ if(!shutting) keep_all(); apd("quit"); exit(0); } key_pass_(n); light_pass(n); static u32 t; if((int)(n-t)<100) return; t=n; run_reap(); set_save(0); if(!nav_top()) nav_open(&home_page,0,NAV_NONE);
-    sd_pass(n); hp_pass(n); conn_pass(n); scan_pass(n); stor_pass(); mm_pass(); bg_pass(n); { static int pl=-1; if(pl!=cn.plug){ if(pl>=0&&(int)(n-b_t)<28500) b_t=n-28500; pl=cn.plug; } } if(!b_n||(int)(n-b_t)>(bt_seen&&(int)(n-bt_seen)<1500?3000:30000)){ bat_take(); ui_dirty(); } if(!ft&&fb_flips>300&&n>45000){ struct kst s; ft=1; if(scr_isquick()&&k_lstat(FTRY,&s)>=0) k_rename(FTRY,"/data/ap80_fast_ok"); }      /* the quick way to the screen works: from now on without the guard of lcd_tune.sh */
+    sd_pass(n); hp_pass(n); conn_pass(n); scan_pass(n); stor_pass(); mm_pass();  { static int pl=-1; if(pl!=cn.plug){ if(pl>=0&&(int)(n-b_t)<28500) b_t=n-28500; pl=cn.plug; } } if(!b_n||(int)(n-b_t)>(bt_seen&&(int)(n-bt_seen)<1500?3000:30000)){ bat_take(); ui_dirty(); } if(!ft&&fb_flips>300&&n>45000){ struct kst s; ft=1; if(scr_isquick()&&k_lstat(FTRY,&s)>=0) k_rename(FTRY,"/data/ap80_fast_ok"); }      /* the quick way to the screen works: from now on without the guard of lcd_tune.sh */
     pwr_pass(n); bt_pass(n); low_pass(); perf_pass(n); told(); sleep_pass(n); ui_after(1000); }

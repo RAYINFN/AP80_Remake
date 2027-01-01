@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Link the desktop gesture test with a completed rootfs UI build.
+# Link the player navigation test with a completed rootfs UI build.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 objects=${1:?pass the build directory}/ui/on

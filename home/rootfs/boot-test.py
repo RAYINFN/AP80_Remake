@@ -14,6 +14,7 @@ parser.add_argument("image", type=Path)
 parser.add_argument("work", type=Path)
 parser.add_argument("--expect-data-failure", action="store_true",
                     help="only for a disposable test image with a blocked /data mountpoint")
+parser.add_argument("--player-ui", action="store_true", help="run player navigation tests with Pillow")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir()
@@ -102,6 +103,10 @@ try:
     if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
+    if args.player_ui:
+        from player_ui import exercise
+        exercise(request, run, vm, work)
+        sys.exit(0)
     before = run("md5sum /tmp/fb.raw")
     request("d 180 430")
     time.sleep(.12)

@@ -25,15 +25,7 @@ void snd_filter(void){
     bt_cmd(cmd);
 }
 void snd_all(void){ snd_volume(); snd_eq(); snd_filter(); apd("mode %d",gset(26)&3); apd("soft %d",gset(50)!=0); apd("rg %d",gset(48)); apd("rsens %d",gset(76)!=0); apd(bt_out()?"out bt":"out card"); snd_source(); }
-/* ---- ground: the colours of the cover, far out of focus and dark enough for white letters ---- */
-#define GX 13
-#define GY 17
-static u32 G[(GY+1)*(GX+1)]; static struct image gnd={G,GX+1,GY+1,GX+1,0,IM_RGB};
-static void bg_make(const u32*c){ static float n[2][GY+1][GX+1][3]; float sum=0; for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) for(int k=0;k<3;k++){ float v; if(!c){ static const float a[3]={0x4a,0x3c,0x33},b[3]={0x20,0x1a,0x17}; v=a[k]+(b[k]-a[k])*y/GY; } else { int s=0,m=0,X=x*(CV-16)/GX,Y=y*(CV-16)/GY; for(int j=0;j<16;j+=3) for(int i=0;i<16;i+=3){ s+=c[(Y+j)*CV+X+i]>>(8*k)&255; m++; } v=s/(float)m; } n[0][y][x][k]=v; }
-    for(int r=0;r<5;r++){ float(*a)[GX+1][3]=n[r&1],(*b)[GX+1][3]=n[!(r&1)]; for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) for(int k=0;k<3;k++){ int x0=x?x-1:0,x1=x<GX?x+1:GX,y0=y?y-1:0,y1=y<GY?y+1:GY; b[y][x][k]=(4*a[y][x][k]+2*(a[y][x0][k]+a[y][x1][k]+a[y0][x][k]+a[y1][x][k])+a[y0][x0][k]+a[y0][x1][k]+a[y1][x0][k]+a[y1][x1][k])/16; } }
-    for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) sum+=.114f*n[1][y][x][0]+.587f*n[1][y][x][1]+.299f*n[1][y][x][2]; sum/=(GX+1)*(GY+1); float q=sum>72?72/sum:sum<20&&c?1.f:1.f; if(q>1) q=1;
-    for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++){ float*p=n[1][y][x],m=.114f*p[0]+.587f*p[1]+.299f*p[2],w=q*(1.06f-.30f*y/GY); u32 o=0xff000000; for(int k=0;k<3;k++){ float v=(m+(p[k]-m)*1.35f)*w+7; if(v<4) v=4; if(v>132) v=132; o|=(u32)v<<8*k; } G[y*(GX+1)+x]=o; } gnd.gen=r_gen(); }
-void ground(int x,int y,int w,int h,int a){ float q=(GX+1)/360.f,z=(GY+1)/480.f; r_part(&gnd,x*q,y*z,w*q,h*z,x,y,w,h,0,a); }
+void ground(int x,int y,int w,int h,int a){ r_rect(x,y,w,h,A(0,a)); }
 /* ---- words ---- */
 #define LS 20
 #define LW 306
@@ -56,7 +48,7 @@ int words_now(void){ int c=-1; if(!L.timed) return -1; int p=N.pos+250; for(int 
 /* ---- cover ---- a helper takes it out of the music file */
 static u32*cv,*th_; static struct image cim={0,CV,CV,CV,0,IM_RGB},tim={0,TH,TH,TH,0,IM_RGB};
 static void shrink(void){ if(!th_) th_=malloc(TH*TH*4); if(!th_) return; for(int y=0;y<TH;y++) for(int x=0;x<TH;x++){ int a=x*CV/TH,b=(x+1)*CV/TH,c=y*CV/TH,d=(y+1)*CV/TH,s0=0,s1=0,s2=0,n=0; for(int j=c;j<d;j++) for(int i=a;i<b;i++){ u32 q=cv[j*CV+i]; s0+=q&255; s1+=q>>8&255; s2+=q>>16&255; n++; } th_[y*TH+x]=0xff000000|s0/n|(s1/n)<<8|(s2/n)<<16; } tim.px=th_; tim.gen=r_gen(); cim.px=cv; cim.gen=r_gen(); }
-static void newpic(int ok){ N.pic=ok; if(ok) shrink(); bg_make(ok?cv:0); N.ver++; ui_dirty(); }
+static void newpic(int ok){ N.pic=ok; if(ok) shrink();  N.ver++; ui_dirty(); }
 static int cpid,cser; static void cover_ask(void){ static char o[2][40]; if(N.bt) return; if(cpid&&run_alive(cpid)) S2(4037,cpid,15); cser++; int k=cser&1; snprintf(o[k],40,"/tmp/cover.%d",k); k_unlink(o[k]); const char*const v[]={"/usr/bin/wallconv","-m",N.path,o[k],"208",0}; cpid=run_go(v); }
 static void cover_take(void){ if(!cpid||run_alive(cpid)) return; cpid=0; if(N.bt) return; char p[40]; snprintf(p,40,"/tmp/cover.%d",cser&1); int f=k_open(p,0,0),ok=0; if(f>=0){ if(!cv) cv=malloc(CV*CV*4); if(cv){ int n=0,r; while(n<CV*CV*4&&(r=k_read(f,(u8*)cv+n,CV*CV*4-n))>0) n+=r; ok=n==CV*CV*4; } k_close(f); k_unlink(p); } newpic(ok); }
 const struct image*song_pic(void){ return N.pic&&cv?&cim:0; } const struct image*song_thumb(void){ return N.pic&&th_?&tim:0; }

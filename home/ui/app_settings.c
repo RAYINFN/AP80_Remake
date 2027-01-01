@@ -74,18 +74,32 @@ static void draw_stor(int w){ struct stor s; stor(w,&s); int y=row_box(0,150,0);
 static void draw_batt(void){ struct batt B; batt(&B); int y=row_box(0,160,0); if(y>=0){ int x=34,Y=y+48; u32 c=B.pc<0?th->faint:B.st==1?0xff3ddc84:B.pc<=10?0xfff0524f:B.pc<=20?0xfff6a81f:0xff34c86f; r_rrect(x,Y,124,64,18,ALLC,th->dim); r_rrect(x+4,Y+4,116,56,14,ALLC,th->card); r_rrect(x+127,Y+21,6,22,3,TR|BR,th->dim); int w=B.pc<0?0:MAX(108*B.pc/100,6); r_clip(x+8,Y+8,w,48,0); r_grad(x+8,Y+8,108,48,10,ALLC,c,c); r_rrect(x+8,Y+8,108,24,10,TL|TR,0x24ffffff); r_pop(); if(B.st==1) r_icon(IC_BOLT,x+44,Y+14,36,WHITE); char b[8]; snprintf(b,8,B.pc<0?"--":"%d%%",B.pc); int z=58; while(btw(b,z)>156) z-=2; r_cbtext(176,164,y+80+z*36/100,z,th->text,b); } list_gap(0); char v[5][64]; const char*l[5]; int n=batt_rows(v,l); for(int i=0;i<n;i++) row(0,-1,0,l[i],0,v[i],0); list_gap(0); row(600,IC_POWER,0,T("自动关机","Power off by itself"),0,ao_name(ao_get()),R_CHEV); row(369,IC_MOON,0,T("休眠","Standby"),0,0,R_SW|(gset(69)?R_ON:0)); list_gap(0); row(640,IC_CHIP,0,T("性能模式","Performance mode"),0,perf_busy()?0:perf_get()?"1200 MHz":"1008 MHz",(perf_busy()?0:R_SW)|(perf_get()?R_ON:0)); if(perf_busy()) ui_spin(320,ls.y-27,8,th->dim); }
 static void pf_cb(int id,struct dlg*d){ dlg_close(); if(id==1) perf_set(1); }
 /* two fields in the very colours of the two looks */
-static void draw_theme(void){ int y=row_box(0,140,0); if(y<0) return; r_text(28,y+32,fs(),th->text,T("主题色","Theme"),200); for(int k=0;k<2;k++){ int x=k?184:28,on=th->light?!k:k; r_rrect(x-3,y+45,154,82,21,ALLC,on?th->accent:th->btn2); r_rrect(x,y+48,148,76,18,ALLC,k?0xff0b0d10:0xffffffff); r_rrect(x+12,y+60,60,10,5,ALLC,k?0xff343c46:0xffd5dae0); r_rrect(x+12,y+76,36,8,4,ALLC,k?0xff2a2f36:0xffe4e7eb); u32 c=k?0xfff4f5f7:0xff15181b; r_text(x+12,y+112,16,c,k?T("黑色","Black"):T("白色","White"),80); ui_check(x+112,y+92,on); hit(610+k,x-3,y+45,154,82,0); } }
 /* ---- pages ---- */
 static const struct{ int id,ic; u32 c; const char*z,*e; int gap; } root[]={{S_CONN,IC_USB,0xff2f7df0,"连接","Connections",1},{S_SOUND,IC_SOUND,0xffff5c7a,"声音","Sound",0},{S_DISP,IC_SUN,0xfff6a01f,"显示","Display",0},{S_WALL,IC_PIC,0xff34b98a,"壁纸与屏保","Wallpaper",1},{S_KEYS,IC_KEYS,0xff7d8794,"按键","Keys",0},{S_BATT,IC_BATT,0xff34c86f,"电池","Battery",1},{S_TIME,IC_CLOCK,0xff5b8def,"时间与语言","Time and language",0},{S_STOR,IC_DISK,0xff9a6bff,"存储","Storage",0},{S_SYS,IC_UPD,0xff20a4b8,"系统升级与重置","Update and reset",0},{S_ABOUT,IC_INFO,0xff7d8794,"关于","About",0}};
-static const char*title(int s){ switch(s){ case S_BT: return T("蓝牙","Bluetooth"); case S_CLOCK: return T("日期与时间","Date and time"); case S_LANG: return T("语言","Language"); case S_PLAY: return T("播放设置","Playback"); case S_ROOT: return T("系统设置","Settings"); } for(int i=0;i<COUNT(root);i++) if(root[i].id==s) return T(root[i].z,root[i].e); return ""; }
+static const char*title(int s){ switch(s){ case S_SYS: return T("系统设置","System"); case S_BT: return T("蓝牙","Bluetooth"); case S_CLOCK: return T("日期与时间","Date and time"); case S_LANG: return T("语言","Language"); case S_PLAY: return T("播放设置","Playback"); case S_ROOT: return T("系统设置","Settings"); } for(int i=0;i<COUNT(root);i++) if(root[i].id==s) return T(root[i].z,root[i].e); return ""; }
 #define SW_(id,ic,z,e) row(300+(id),ic,0,T(z,e),0,0,R_SW|(gset(id)?R_ON:0))
-static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); list_begin(p,480); char b[64]; static const char*const um[4][2]={{"USB DAC","USB DAC"},{"U 盘","Mass storage"},{"",""},{"串口调试","Serial console"}};
+static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); if(p->a==S_ROOT){
+    static const int sections[]={S_BT,S_SOUND,S_PLAY,S_DISP,S_BATT,S_SYS,S_ABOUT};
+    static const int icons[]={IC_BT,IC_SOUND,IC_PLAY,IC_SUN,IC_POWER,IC_GEAR,IC_INFO};
+    static const char*z[]={"蓝牙","音频设置","播放设置","显示与亮度","电源管理","系统设置","关于本机"};
+    static const char*en[]={"Bluetooth","Audio","Playback","Display","Power","System","About"};
+    for(int i=0;i<COUNT(sections);i++){
+      int y=38+i*53,id=sections[i];
+      ui_press(id,10,y,340,53,0);
+      r_icon(icons[i],20,y+14,25,WHITE);
+      r_text(62,y+27+fs()*3/8,fs(),WHITE,T(z[i],en[i]),212);
+      if(i) r_icon(IC_CHEV,318,y+16,21,WHITE);
+      else r_rtext(340,y+33,16,bt_get()?th->accent:th->dim,bt_get()?T("开启","On"):T("关闭","Off"),70);
+      hit(id,0,y,360,53,0);
+    }
+    return;
+  }
+  list_begin(p,NAV_Y); char b[64]; static const char*const um[4][2]={{"USB DAC","USB DAC"},{"U 盘","Mass storage"},{"",""},{"串口调试","Serial console"}};
     switch(p->a){
-    case S_ROOT: for(int i=0;i<COUNT(root);i++){ const char*v=0; if(root[i].id==S_BATT){ struct batt B; batt(&B); if(B.pc>=0){ snprintf(b,64,"%d%%",B.pc); v=b; } } if(root[i].id==S_ABOUT) v=VERSION; row(root[i].id,root[i].ic,root[i].c,T(root[i].z,root[i].e),0,v,R_CHEV); if(root[i].gap) list_gap(0); } break;
     case S_CONN: row(S_BT,IC_BT,0,T("蓝牙","Bluetooth"),0,con_bt()||bt_out()?T("已连接","Connected"):bt_get()?T("开启","On"):T("关闭","Off"),R_CHEV); row(601,IC_USB,0,T("USB 模式","USB mode"),0,T(um[usb_mode()][0],um[usb_mode()][1]),R_CHEV); break;
     case S_BT: draw_bt(); break;
     case S_SOUND: snprintf(b,64,"%d",vol_get()); row_slider(620,IC_VOL,vol_get()/(float)vol_max(),b); snprintf(b,64,"%d",gset(16)); row(602,-1,0,T("最大音量限制","Volume limit"),0,b,R_CHEV); list_gap(0); row(630,-1,0,T("均衡器","Equaliser"),0,gset(57)?T("开","On"):T("关","Off"),R_CHEV); list_gap(0); row(321,-1,0,T("增益","Gain"),0,gset(21)?T("高","High"):T("低","Low"),R_SW|(gset(21)?R_ON:0)); { int v=gset(20); if(v) snprintf(b,64,"%c%d",v<0?'L':'R',v<0?-v:v); else strcpy(b,"0"); } row(603,-1,0,T("声道平衡","Balance"),0,b,R_CHEV); row(604,-1,0,T("数字滤波器","Digital filter"),0,bt_out()?T("仅本机","Local only"):op_val(&op_filt),R_CHEV); row(621,-1,0,T("线路输出","Line out"),0,0,R_SW|(lineout()?R_ON:0)); break;
-    case S_DISP: snprintf(b,64,"%d%%",gset(13)); row_slider(622,IC_SUN,gset(13)/100.f,b); list_gap(0); draw_theme(); list_gap(0); row(605,IC_LOCK,0,T("自动锁屏","Lock by itself"),0,al_name(al_get()),R_CHEV); row(606,IC_FONT,0,T("字体大小","Text size"),0,op_val(&op_font),R_CHEV); break;
+    case S_DISP: snprintf(b,64,"%d%%",gset(13)); row_slider(622,IC_SUN,gset(13)/100.f,b); list_gap(0); row(S_WALL,IC_PIC,0,title(S_WALL),0,0,R_CHEV); row(605,IC_LOCK,0,T("自动锁屏","Lock by itself"),0,al_name(al_get()),R_CHEV); row(606,IC_FONT,0,T("字体大小","Text size"),0,op_val(&op_font),R_CHEV); break;
     case S_WALL: row(607,IC_PIC,0,T("壁纸","Wallpaper"),0,0,R_CHEV); row(611+1,IC_LOCK,0,T("锁屏背景","Lock screen"),0,lk_name(lockbg()),R_CHEV); break;
     case S_KEYS: SW_(91,-1,"锁定音量旋钮","Lock the volume knob"); SW_(6,-1,"息屏时按键可用","Keys work with the screen off"); SW_(39,-1,"线控","Headphone remote"); break;
     case S_BATT: draw_batt(); break;
@@ -93,7 +107,11 @@ static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); list_begin(p,480); 
     case S_CLOCK:{ w_step(); SW_(41,-1,"24 小时制","24-hour clock"); list_gap(0); int y=2020+CLAMP(rnd(W.p[0]),0,17),m=md(rnd(W.p[1]),12),d=md(rnd(W.p[2]),wn(2))+1; static const u8 s[12]={0,3,2,5,0,3,5,1,4,6,2,4}; int yy=y-(m<2),wd=(yy+yy/4-yy/100+yy/400+s[m]+d)%7; static const char*const wz[7]={"星期日","星期一","星期二","星期三","星期四","星期五","星期六"},*const we[7]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"}; w_card(3,4,T("时间","Time"),""); list_gap(0); w_card(0,2,T("日期","Date"),zh?wz[wd]:we[wd]); break; }
     case S_LANG: for(int i=0,c=gset(5);i<2;i++) row(100+i,-1,0,lang_z[i],0,0,R_CHECK|(i==c?R_ON:0)); break;
     case S_STOR: stor_look(); ui_after(400); draw_stor(0); list_gap(0); draw_stor(1); break;
-    case S_SYS: row(608,IC_UPD,0,T("系统升级","System update"),0,0,R_CHEV); row(609,IC_RESTART,0,T("恢复出厂设置","Factory reset"),0,0,R_CHEV|R_RED); break;
+    case S_SYS:
+      row(601,IC_USB,0,T("USB 模式","USB mode"),0,T(um[usb_mode()][0],um[usb_mode()][1]),R_CHEV);
+      row(S_KEYS,IC_KEYS,0,title(S_KEYS),0,0,R_CHEV);
+      row(S_TIME,IC_CLOCK,0,title(S_TIME),0,0,R_CHEV);
+      row(S_STOR,IC_DISK,0,title(S_STOR),0,0,R_CHEV); row(608,IC_UPD,0,T("系统升级","System update"),0,0,R_CHEV); row(609,IC_RESTART,0,T("恢复出厂设置","Factory reset"),0,0,R_CHEV|R_RED); break;
     case S_ABOUT:{ char l[40],v[120]; for(int i=0;about_row(i,l,v);i++) row(0,-1,0,l,0,v,0); break; }
     case S_PLAY: row(632,-1,0,T("播放模式","Play mode"),0,op_val(&op_mode),R_CHEV); row(633,-1,0,T("断点续播","Resume"),0,op_val(&op_break),R_CHEV); SW_(50,-1,"淡入淡出","Fade in and out"); SW_(34,-1,"跨文件夹播放","Play through folders"); SW_(59,-1,"跨专辑播放","Play through albums"); list_gap(0); row(635,-1,0,T("播放增益","ReplayGain"),0,op_val(&op_rg),R_CHEV); break; }
     list_end(p); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(p->a==S_ROOT?HD_HOME:HD_BACK,title(p->a),0); }
@@ -105,7 +123,7 @@ static int event(struct page*p,struct ev*e){ int id=e->id; if(id>=200&&id<205) r
     case 504:{ char t[280]; bt_name(t,1); btn_ask(t); break; }
     case 502: bt_cmd(BT.scan?"scan 0":"scan 1"); break;
     case 600: pick_al(1); break; case 601: shell_usb(); break; case 602: slide(16,T("最大音量限制","Volume limit"),0,10,100); break; case 603: slide(20,T("声道平衡","Balance"),0,-10,10); break; case 604: choose(&op_filt); break; case 605: pick_al(0); break; case 606: choose(&op_font); break; case 607: files_pick(); break; case 612: lk_ask(); break; case 608: update(); break; case 609: reset_ask(); break;
-    case 610: case 611: if((id==610)!=!!th->light){ s_light_set(id==610); ui_look(); } break; case 621: lineout_set(!lineout()); break;
+    case 621: lineout_set(!lineout()); break;
     case 630: eq_open(); break; case 640: if(perf_busy()) break; if(perf_get()) perf_set(0); else { dlg_new(T("打开性能模式？","Performance mode?"),T("CPU 以 1200 MHz 运行，超出额定频率。耗电和发热会增加，可能出现死机。","The CPU runs at 1200 MHz, above its rating. It uses more power, gets warmer and may freeze.")); dlg_btn(2,0,T("取消","Cancel")); dlg_btn(1,1,T("打开","Switch on")); dlg_show(pf_cb); } break; case 632: choose(&op_mode); break; case 633: choose(&op_break); break; case 635: choose(&op_rg); break; } return 1; }
 static void closed(struct page*p){ if(p->a==S_BT&&BT.scan) bt_cmd("scan 0"); }
 static void tick(struct page*p){ if(p->a==S_BT) ui_after(400); }
