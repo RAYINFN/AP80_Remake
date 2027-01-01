@@ -14,8 +14,8 @@ int radio_khz(void){ return R.f; } void radio_cmd(int d){ if(!on_) return; if(d)
 #define STF "/data/ap80_radio"
 static void st_load(void){ char b[600]; R.n_st=0; if(slurp(STF,b,600)<=0) return; for(char*p=b;*p&&R.n_st<60;){ int f=strtol(p,&p,10); if(f>=FMIN&&f<=FMAX) R.st[R.n_st++]=f; while(*p&&(*p<'0'||*p>'9')) p++; } }
 static void st_save(void){ char b[600]; int n=0; for(int i=0;i<R.n_st;i++) n+=snprintf(b+n,600-n,"%d\n",R.st[i]); spit(STF,b,n); }
-static void hp_cb(int id,struct dlg*d){ dlg_close(); }
-void radio_open(void){ if(con_busy()){ toast(T("正在作为音频设备使用","In use as a sound device")); return; } if(bt_out()){ toast(T("请先断开蓝牙耳机","Disconnect the Bluetooth headphones first")); return; } song_pause(); memset(&R,0,sizeof R); st_load(); R.f=CLAMP(gset(72),FMIN,FMAX); R.ok=AP.ok; on_=1; apd("radio %d",R.f); nav_open(&radio_page,0,NAV_ZOOM); if(s_headset()==0){ dlg_new(T("请插入耳机","Plug in headphones"),T("耳机线是收音机的天线，没有它收不到电台。","The cable of the headphones is the antenna of the radio.")); dlg_btn(1,1,T("知道了","OK")); dlg_show(hp_cb); } }
+
+void radio_open(void){ if(s_headset()!=1) return; if(con_busy()){ toast(T("正在作为音频设备使用","In use as a sound device")); return; } if(bt_out()){ toast(T("请先断开蓝牙耳机","Disconnect the Bluetooth headphones first")); return; } song_pause(); memset(&R,0,sizeof R); st_load(); R.f=CLAMP(gset(72),FMIN,FMAX); R.ok=AP.ok; on_=1; apd("radio %d",R.f); nav_open(&radio_page,0,NAV_ZOOM); }
 static void closed(struct page*p){ if(on_){ on_=0; apd("radio off"); } }
 static void tune(int f){ f=CLAMP((f+50)/100*100,FMIN,FMAX); apd("radio %d",f); sset(72,f); R.f=f; R.t=ui_now; ui_dirty(); }
 static int idx(int f){ for(int i=0;i<R.n_st;i++) if(R.st[i]==f) return i; return -1; }

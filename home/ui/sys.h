@@ -6,8 +6,8 @@
 #define SD "/mnt/sd_0"
 void sys_init(void),sys_pass(void);
 int  gset(int id); void sset(int id,int v);                       /* numbered settings */
-int  lockbg(void); void lockbg_set(int v);          /* picture behind the lock screen: 0 no lock screen, 1 cover, 2 pictures of the card, 3 wallpaper */
-int  s_screen(void),s_locked(void); void s_unlock(void),s_awake(void);     /* awake: somebody is there, the time until the lock begins again */
+
+int s_screen(void); void s_awake(void);
 void u8cut(char*s,int max);
 void fsize(char*o,i64 n);
 /* sound */
@@ -18,13 +18,13 @@ enum{ C_NONE,C_DISK,C_DAC,C_DOCK,C_TTY }; int con_usb(void),con_bt(void),con_bus
 /* battery */
 struct batt{ int pc,st,mv,ma; }; void batt(struct batt*b); int batt_rows(char v[5][64],const char*l[5]); int perf_get(void),perf_busy(void); void perf_set(int on);      /* st 1 charging, 2 in use, 3 not charging, 4 full */
 /* search for music in the background */
-int  scan_run(void); void scan_go(int type); extern int scan_gen,sd_gen;                /* scan_gen: counts finished searches */
+int scan_run(void); void scan_request(void); extern int scan_gen,sd_gen;                /* scan_gen: counts finished searches */
 /* automatic lock and switching off */
 int  al_get(void); void al_set(int i); const char*al_name(int i); int ao_get(void); void ao_set(int i); const char*ao_name(int i);
 /* power */
 void pw_go(int restart),s_reset(int all); void pw_free(void);
 int about_row(int i,char*label,char*value); void clock_put(const int*v);      /* year, month 0.., day 0.., hour, minute */
-struct stor{ int in,ok,st; u64 total,free,k[4]; }; int stor(int w,struct stor*s); void stor_ask(void),stor_look(void); int sd_there(void),sd_wait(void);
+struct stor{ int in,ok; u64 total,free; }; int stor(int w,struct stor*s); void stor_ask(void); int sd_there(void),sd_wait(void);
 int  upd_look(char*v,int z),upd_room(char*need,char*fr); void upd_skip(void),upd_go(void);
 /* files: listing (names after each other, type byte first; free it), one job at a time on a thread of its own */
 int  f_list(const char*p,char**names,int*n),f_cmp(const char*a,const char*b),f_mkdir(const char*p),f_writable(const char*p),f_space(const char*p,u64*fr,u64*tot); const char*f_err(int e);

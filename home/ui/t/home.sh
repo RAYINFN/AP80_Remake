@@ -14,3 +14,12 @@ done
 mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections \
     "$here/home.c" "$@" -lpthread -lm -o "$work/test"
 qemu-mipsel "$work/test"
+
+set -- "$work/loop.o"
+for obj in "$objects"/*.o; do
+    case "${obj##*/}" in sys.o|loop.o|home.o) continue;; esac
+    set -- "$@" "$obj"
+done
+mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=apd \
+    "$here/device.c" "$@" -lpthread -lm -o "$work/test"
+qemu-mipsel "$work/test"

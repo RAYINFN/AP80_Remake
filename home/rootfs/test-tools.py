@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as work:
     bb("tar", "-xf", "data.tar", "-C", "restored")
     if (tmp / "restored/data/files").exists() or (tmp / "restored/data/preferences").read_text() != "retained":
         sys.exit("backup restore mismatch")
-    run("usr/bin/wallconv", "-c", root / "usr/resource/wallpaper.png", "cover.raw", "208")
+    run("usr/bin/wallconv", "-c", Path(__file__).resolve().with_name("cover-test.png"), "cover.raw", "208")
     if (tmp / "cover.raw").stat().st_size != 208*208*4:
         sys.exit("cover conversion failed")
     print("OK: shell syntax, fractional sleep, selective backup and cover conversion")

@@ -46,12 +46,12 @@ static void L_load(const char*path){ L_free(); L.ok=1; L.timed=0; L.cur=-1; L.s.
 void words_load(void){ if(!L.ok) L_load(N.path); }
 int words_now(void){ int c=-1; if(!L.timed) return -1; int p=N.pos+250; for(int i=0;i<L.n&&L.l[i].t<=p;i++) c=i; while(c>0&&L.l[c-1].t==L.l[c].t) c--; return c; }
 /* ---- cover ---- a helper takes it out of the music file */
-static u32*cv,*th_; static struct image cim={0,CV,CV,CV,0,IM_RGB},tim={0,TH,TH,TH,0,IM_RGB};
-static void shrink(void){ if(!th_) th_=malloc(TH*TH*4); if(!th_) return; for(int y=0;y<TH;y++) for(int x=0;x<TH;x++){ int a=x*CV/TH,b=(x+1)*CV/TH,c=y*CV/TH,d=(y+1)*CV/TH,s0=0,s1=0,s2=0,n=0; for(int j=c;j<d;j++) for(int i=a;i<b;i++){ u32 q=cv[j*CV+i]; s0+=q&255; s1+=q>>8&255; s2+=q>>16&255; n++; } th_[y*TH+x]=0xff000000|s0/n|(s1/n)<<8|(s2/n)<<16; } tim.px=th_; tim.gen=r_gen(); cim.px=cv; cim.gen=r_gen(); }
-static void newpic(int ok){ N.pic=ok; if(ok) shrink();  N.ver++; ui_dirty(); }
+static u32*cv;
+static struct image cim={0,CV,CV,CV,0,IM_RGB};
+static void newpic(int ok){ N.pic=ok; N.ver++; ui_dirty(); }
 static int cpid,cser; static void cover_ask(void){ static char o[2][40]; if(N.bt) return; if(cpid&&run_alive(cpid)) S2(4037,cpid,15); cser++; int k=cser&1; snprintf(o[k],40,"/tmp/cover.%d",k); k_unlink(o[k]); const char*const v[]={"/usr/bin/wallconv","-m",N.path,o[k],"208",0}; cpid=run_go(v); }
 static void cover_take(void){ if(!cpid||run_alive(cpid)) return; cpid=0; if(N.bt) return; char p[40]; snprintf(p,40,"/tmp/cover.%d",cser&1); int f=k_open(p,0,0),ok=0; if(f>=0){ if(!cv) cv=malloc(CV*CV*4); if(cv){ int n=0,r; while(n<CV*CV*4&&(r=k_read(f,(u8*)cv+n,CV*CV*4-n))>0) n+=r; ok=n==CV*CV*4; } k_close(f); k_unlink(p); } newpic(ok); }
-const struct image*song_pic(void){ return N.pic&&cv?&cim:0; } const struct image*song_thumb(void){ return N.pic&&th_?&tim:0; }
+const struct image*song_pic(void){ return N.pic&&cv?&cim:0; }
 /* ---- the list that is played ---- it lies in a file that the service reads too; what it was made of is kept, for the next start and for "go on with the next folder" */
 #define QF "/tmp/apd.q"
 #define LASTF "/data/ap80_last"
@@ -101,7 +101,7 @@ void bt_toggle(void){ int on=!N.play; bt_send(on?"play":"pause"); if(N.bt){ u32 
 /* ---- for everybody ---- */
 void song_cmd(int c){ if(N.bt){ if(c) bt_skip(c); else bt_toggle(); return; } if(!N.has) return; snd_music(); if(c>0) apd("next"); else if(c<0) apd("prev"); else { apd(N.play?"pause":"resume"); N.play=!N.play; seekt=msnow()|1; ui_dirty(); } }
 void song_pause(void){ if(!N.bt&&N.has&&N.play){ apd("pause"); N.play=0; song_keep(1); } else apd("pause"); }
-void song_now(struct song*s){ s->has=N.has; s->play=N.has&&N.play; s->pos=N.pos; s->dur=N.dur; s->bt=N.bt; s->t=N.t; s->a=N.a_; s->cover=N.has?song_thumb():0; }
+
 /* the card has gone, or is given to the computer: nothing of it may stay open. It is there again: the song is back, paused */
 static int back_; void song_away(void){ if(strncmp(N.path,SD "/",strlen(SD)+1)||N.bt) return; song_keep(2); apd("stop"); back_=2; } void song_again(void){ if(back_==2) back_=0; }
 /* the service is a child of this program; when it ends without being told it is started again */

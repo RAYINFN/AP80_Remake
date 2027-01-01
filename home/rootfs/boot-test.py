@@ -97,9 +97,9 @@ try:
     if profile in ("phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         assert run("readlink /proc/1/exe") == "/bin/busybox"
         assert "BusyBox v1.37.0" in run("busybox | head -1")
-        assert run("test -s /data/wallpaper.565 && echo converted") == "converted"
+        assert run("test ! -e /data/wallpaper.565 && echo clean") == "clean"
         assert run("ls -ln /bin/busybox").split()[2:4] == ["0", "0"]
-        print("Verified static init, root ownership and wallpaper")
+        print("Verified static init, root ownership and no generated wallpaper")
     if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"

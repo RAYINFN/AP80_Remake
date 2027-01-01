@@ -1,5 +1,4 @@
 #include "../ui.c"
-#include "../home.c"
 #include <assert.h>
 
 extern const struct pclass home_page;
