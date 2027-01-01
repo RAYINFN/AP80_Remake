@@ -282,29 +282,8 @@ static u32 boot_s(void);
 
 /* Every 1.5 s the power chip is asked whether there is power and whether it charges: the symbol follows at once, also with a charger that tells nothing over USB. The same look
  * finds a cable that the player was not told of, and a computer that did not see the device */
-static void pwr_pass(u32 n){
-    static u32 t,again,kick;
-    static int sig=-1,up,dn;
-    if(again&&(int)(n-again)>=0){ again=0; bat_take(); ui_dirty(); }
-    if((int)(n-t)<1500) return;
-    t=n;
-    int q[4];
-    if(!bat_reg(0,q)){
-        if(sig!=-2) bt_ev("AXP status unavailable",0,0);
-        sig=-2;
-        power_blocked=1;
-        pw_usb=-1;
-        return;
-    }
-    int us=q[0]>>5&1,in=external_power(q),s=(q[0]&0xf0)|(q[1]>>6&1);
-    power_blocked=in;
-    if(s!=sig){
-        bt_ev("AXP 00=%02x 01=%02x",q[0],q[1]);
-        if(sig!=-1){ bat_take(); again=(n+2500)|1; ui_dirty(); }
-        if(sig>=0&&us&&!pw_usb) kick=(n+8000)|1;
-        sig=s;
-    }
-    pw_usb=us;
+static void pwr_pass(u32 n){ static u32 t,again,kick; static int sig=-1,up,dn; if(again&&(int)(n-again)>=0){ again=0; bat_take(); ui_dirty(); } if((int)(n-t)<1500) return; t=n; int q[4]; if(!bat_reg(0,q)){ power_blocked=1; pw_usb=-1; return; }
+    int us=q[0]>>5&1,in=external_power(q[0]),s=in|(q[1]>>5&2); power_blocked=in; if(s!=sig){ if(sig>=0){ bat_take(); again=(n+2500)|1; ui_dirty(); } if(sig>=0&&us&&!pw_usb) kick=(n+8000)|1; sig=s; } pw_usb=us;
     if(booting_()||uw_run){ up=dn=0; return; } char b[24]; uread(UG "state",b,24); int conf=!strncmp(b,"CONFIGURED",10); up=conf&&!cn.plug?up+1:0; dn=!in&&cn.plug&&!conf?dn+1:0; if(up>1){ up=0; c_plug(1); ui_dirty(); } if(dn>1){ dn=0; c_plug(0); ui_dirty(); }
     if(kick&&(int)(n-kick)>=0){ kick=0; if(us&&!ulive()&&uw_want<0) usb_sel(U_KICK); } }
 /* battery low: a dialog, once for each time it runs down, as soon as somebody can see it */
@@ -400,7 +379,7 @@ static int rtc_at(u32 sec){
     return uwrite(WALARM,b)==0;
 }
 
-static int alarm_failed,freeze_failed;
+static int alarm_failed;
 static void go_sleep(int off){
     keep_all();
     apd("card 0");
@@ -409,10 +388,11 @@ static void go_sleep(int off){
         run_wait(v);
     }
     S0(4036);
+    u32 start=boot_s();
     enum wake_reason reason=standby_wait(off,busy_s);
     if(reason==NO_TIMER) alarm_failed=1;
-    if(reason==FREEZE_FAILED) freeze_failed=1;
     snd_source();
+    bt_ev("slept %d s",boot_s()-start,0);
     if(reason==IDLE_OFF && !power_hold()){ pw_go(0); return; }
     if(bt_get()) btctl("resume");
     sd_try=0;
@@ -432,7 +412,6 @@ static void sleep_pass(u32 n){
     static u32 t;
     if((int)(n-t)<1000) return;
     t=n;
-    if(lit) freeze_failed=0;
     if(!calm() || power_blocked){
         busy_s=boot_s();
         if(power_blocked && !lit) dark_t=n;
@@ -442,7 +421,7 @@ static void sleep_pass(u32 n){
     int off=gset(11)?gset(12)*60:0;
     int due=off && (int)(boot_s()-busy_s)>=off;
     if(lit || !off) alarm_failed=0;
-    int sleep=!alarm_failed && !freeze_failed && !lit && gset(69) && !scr_sim &&
+    int sleep=!alarm_failed && !lit && gset(69) && !scr_sim &&
               (int)(n-dark_t)>15000 && (int)(n-key_t)>15000;
     if(!due && !sleep) return;
     if(power_hold()){

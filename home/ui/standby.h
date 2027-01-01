@@ -1,20 +1,18 @@
 #pragma once
-/* AXP 00: ACIN/VBUS present or valid. Also honour active charging
- * (01 bit 6) if the input flags disagree during a cable transition. */
-static int external_power(const int *q){
-    return (q[0]&0xf0) || (q[1]&0x40);
-}
+/* AXP status register 0: ACIN and VBUS presence. A full battery can
+ * stop drawing current while either input is still connected. */
+static int external_power(int status){ return (status & 0xa0)!=0; }
 
 /* A failed sample cannot prove that the cable is absent. Retry through
  * the existing power poll, without starting another polling thread. */
 static int power_blocked=1;
 static int power_hold(void){
     int q[4];
-    power_blocked=!bat_reg(0,q) || external_power(q);
+    power_blocked=!bat_reg(0,q) || external_power(q[0]);
     return power_blocked || cn.plug || ulive();
 }
 
-enum wake_reason { NO_TIMER, FREEZE_FAILED, STAY_DARK, WAKE_USER, IDLE_OFF };
+enum wake_reason { NO_TIMER, STAY_DARK, WAKE_USER, IDLE_OFF };
 
 /* A periodic alarm can look like a power key on the AP80. Arm the RTC
  * only for the user's idle power-off deadline, once per suspend. */
@@ -30,14 +28,10 @@ static enum wake_reason standby_wait(int off,u32 busy){
         }
     }
     u32 start=boot_s();
-    /* Linux 3.10 exposes suspend-to-idle as freeze. Never fall back to
-     * suspend-to-RAM on a failed write. */
-    int rc=uwrite("/sys/power/state","freeze");
+    int rc=uwrite("/sys/power/state","mem");
     u32 now=boot_s();
     if(off) rtc_at(0);
-    bt_ev("freeze rc=%d elapsed=%d s",rc,now-start);
-    if(rc<0) return FREEZE_FAILED;
-    if(now==start) return STAY_DARK;
+    if(rc<0 || now==start) return STAY_DARK;
     int held=power_hold();
     if(input_waiting()) return WAKE_USER;
     if(held || sys_end) return STAY_DARK;
