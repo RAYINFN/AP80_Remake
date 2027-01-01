@@ -12,3 +12,8 @@ sed -i '/^COBJS-y += clk.o/d' arch/mips/cpu/xburst/x1000/Makefile
 sed -i '/^COBJS-y += cmd_boota.o/d' common/Makefile
 # Use the tree's integer shifts with the same soft-float ABI as the monitor.
 sed -i '/^COBJS-y.*board.o/a COBJS-y += ashldi3.o lshrdi3.o' arch/mips/lib/Makefile
+case ${DISPLAY_TEST:-off} in
+    off) ;;
+    te) sed -i '/^#define CONFIG_BOOTARGS /s/ ro"/ ro ap80_display=te"/' include/configs/ap80.h ;;
+    *) echo "Expected DISPLAY_TEST=off or te" >&2; exit 1 ;;
+esac

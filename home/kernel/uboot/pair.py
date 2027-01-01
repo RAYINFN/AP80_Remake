@@ -22,8 +22,9 @@ load = 0x80010000
 source = 0x80600000
 if not load <= entry < load + len(raw) < source:
     raise SystemExit('Invalid kernel entry or overlap with compressed input')
-if not all(s in boot for s in (b'bootcmd=bootm 0x80600000\0', b'verify=yes\0',
-                              b'mem=32M@0x0 rdinit=/init ro\0')):
+if not all(s in boot for s in (b'bootcmd=bootm 0x80600000\0', b'verify=yes\0')):
+    raise SystemExit('Wrong monitor boot command')
+if not re.search(rb'bootargs=console=ttyS2,115200n8 mem=32M@0x0 rdinit=/init ro( ap80_display=te)?\0', boot):
     raise SystemExit('Wrong monitor environment')
 symbols = (monitor / 'src/symbols').read_text()
 if not re.search(r'^80100000 T _start$', symbols, re.M):

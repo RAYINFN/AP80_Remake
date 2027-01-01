@@ -76,3 +76,38 @@ bash kernel/board/smoke.sh /tmp/ap80-board3 /tmp/ap80-kernel-run/malta
 - ap80-ram-stage2.bin 仅含 U-Boot proper，依赖前级已初始化 DRAM、时钟、引脚和 UART2。无 SPL、DDR 训练、PLL 重设、NAND、MMC、USB、网络、LCD 初始化或持久化环境。没有读取固件分区或恢复镜像的路径，不能替换原厂引导器。
 - 实验规划限定低 32 MiB。链接入口 0x80100000，U-Boot 先搬移至高端，bootm 预期 RAM 0x80600000 已有 ap80-lab.uImage，解压目标 0x80010000 覆盖原始引导器位置。打包脚本从 ELF 提取新入口，检查压缩输入与内核范围、校验和及解压结果。尚未确认前级驻留区、屏幕缓冲区、缓存一致性和搬移过程。不要在未知内存布局下直接加载。
 - 模拟测试只覆盖 C 函数逻辑及 Malta 上的诊断程序。Malta 缺少 /proc/ap80_slcd 和按键设备。构建时旧链接脚本仍有 RWX 段警告。上板前应核对原厂串口启动日志、实际内存保留范围及可用恢复途径。
+
+## 第四阶段 · PB19 同步采样、SSD2805 热初始化与存储核对
+
+**两个版本都只能用于 RAM 实验，不能刷入。** 内核构建现在需要原厂 2.3 包。默认读取仓库 firmware/official/2.3/update.upt，也可以把 AP80_STOCK 指向原包绝对路径或含 UIMAGE.BIN 的目录。构建时校验镜像 SHA256，再从解压后的偏移 0x4bccc4 提取 341 个操作，链接后校验整表。实验包不含原厂 UPT。
+
+### 显示
+
+原厂 Linux 入口 0x80019828 附近引用 lcd vsync 字符串，申请 GPIO 51，转换成 IRQ 并以标志 1 注册上升沿中断。PB19 走 GPIO 路径，和 SLCD 的硬件 TE 等待配置要分开检查。
+
+- 默认引导器不请求 PB19，也不发送屏幕命令。TE 版增加 ap80_display=te，临时申请 PB19 输入，累计 31 个上升沿，报告 30 个周期的均值。最多等待 1.5 秒，然后释放中断和 GPIO。没有永久采样线程。中断延迟会影响结果。TE 频率不能代替 DMA 完成率或 UI 帧率。
+- 另有实验参数 ap80_display=warm，发布的两个引导器都不设置它。它要求前级已正确配置电源、复位、读脚、总线复用与时钟，只接受 SLCD 使能、单次寄存器模式、DMA 关闭及兼容的 16 位并口配置。每次等待 BUSY 最多约 2 ms。123 条命令、212 条数据、6 条延时共请求等待 98 ms。失败时中止，不会回滚已发出的命令。未验证冷启动和供电时序，实机确认前不要开启。
+- 本阶段没有提交 DMA 描述符。display-log.py 解析串口中的 PB19、FID0 和 CMD0，按手册及 SDK 区分命令和像素描述符。像素字数只能说明与某种紧排格式相符，不能确定实际像素格式。
+
+### DDR 和闪存
+
+两阶段均打印 DDR CFG、DMMAP0 和 DMMAP1，不重配内存。storage.py 依据编程手册第 9 章解码 CS0 单片 16 位 LPDDR，交叉检查几何容量和低地址映射。脚本只处理已知映射，不会据此放开 32 MiB 限制。
+
+原厂 U-Boot 在 0x532cc 的表列出 13 条候选记录，页大小均为 2048 字节，擦除块均为 128 KiB。OOB 为 0 时标为未知。0x537e0 的三分区表将 kernel 放在 1 MiB，rootfs 放在 9 MiB。实际默认启动命令从 3 MiB 读内核，与 Linux 六分区表相符。三分区表可能是未使用的参考数据。需要实机 NAND ID、/proc/mtd、坏块及 ECC 信息才能确定驱动和恢复路径。
+
+### 复现
+
+在 home 下执行。串口日志的两条解析命令需要实测文件。测试程序中的 60 Hz 和内存样例均为合成数据。
+
+```sh
+python3 kernel/board/test-panel.py
+python3 kernel/board/test-logs.py
+python3 kernel/board/test-drivers.py
+bash kernel/board/build.sh /tmp/ap80-board4
+bash kernel/uboot/build.sh /tmp/ap80-monitor4
+DISPLAY_TEST=te bash kernel/uboot/build.sh /tmp/ap80-monitor4-te
+python3 kernel/uboot/pair.py /tmp/ap80-board4 /tmp/ap80-monitor4
+python3 kernel/uboot/pair.py /tmp/ap80-board4 /tmp/ap80-monitor4-te
+python3 kernel/board/storage.py --log serial.txt
+python3 kernel/board/display-log.py serial.txt
+```
