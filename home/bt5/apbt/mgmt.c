@@ -39,13 +39,48 @@ static int wait_=6; static int cmd(int op,const void*d,int n){ struct timespec t
 static int cmd1(int op,int v){ u8 b=v; return cmd(op,&b,1); }
 static void name_of(const u8*e,int n,char*o,int z){ o[0]=0; for(int i=0;i+1<n&&e[i]&&i+1+e[i]<=n;i+=1+e[i]) if(e[i+1]==9||(e[i+1]==8&&!o[0])){ int l=e[i]-1; if(l>=z) l=z-1; memcpy(o,e+i+2,l); o[l]=0; for(char*q=o;*q;q++) if((u8)*q<32||*q==127) *q=' '; } }
 static u32 cls_of(const u8*e,int n){ for(int i=0;i+1<n&&e[i]&&i+1+e[i]<=n;i+=1+e[i]) if(e[i+1]==0x0d&&e[i]>=4) return e[i+2]|e[i+3]<<8|e[i+4]<<16; return 0; }
+/* Linux 3.10 sends the requesting socket a Disconnect command reply
+ * and skips it when broadcasting Device Disconnected. Both paths must
+ * retire the ACL flag, without changing pairing or a new connect request. */
+enum { MG_CMD_COMPLETE=1, MG_CMD_STATUS=2, MG_DISCONNECT=0x14,
+       MG_SUCCESS=0, MG_NOT_CONNECTED=2 };
+static void link_down(const u8 *ba){
+    pthread_mutex_lock(&mu);
+    struct dev *v=dv_get(ba,0);
+    if(v && v->conn){
+        v->conn=0;
+        chg();
+    }
+    pthread_mutex_unlock(&mu);
+}
 static void*rd(void*x){ static u8 b[2048]; for(;;){ int n=read(ms,b,sizeof b); if(n<0&&errno==EINTR) continue; if(n<6) return 0; struct hd h; memcpy(&h,b,6); u8*d=b+6; n-=6; if(n>h.len) n=h.len; if(h.ix!=ix&&h.ix!=0xffff) continue; switch(h.op){
-    case 1: case 2: if(n>=3){ int op=d[0]|d[1]<<8; pthread_mutex_lock(&mu); if(op==ack_op){ ack_st=d[2]; ack_n=n-3>512?512:n-3; memcpy(ack_d,d+3,ack_n); pthread_cond_broadcast(&cv); } pthread_mutex_unlock(&mu); } break;
+    case MG_CMD_COMPLETE: case MG_CMD_STATUS:
+        if(n>=3){
+            int op=d[0]|d[1]<<8;
+            /* Reply: opcode (2), status (1), address (6), type (1). */
+            if(h.op==MG_CMD_COMPLETE && op==MG_DISCONNECT && n>=10 &&
+               (d[2]==MG_SUCCESS || d[2]==MG_NOT_CONNECTED))
+                link_down(d+3);
+            pthread_mutex_lock(&mu);
+            if(op==ack_op){
+                ack_st=d[2];
+                ack_n=n-3>512?512:n-3;
+                memcpy(ack_d,d+3,ack_n);
+                pthread_cond_broadcast(&cv);
+            }
+            pthread_mutex_unlock(&mu);
+        }
+        break;
     case 9: if(n>=26&&d[0]){ struct key k; memcpy(&k,d+1,sizeof k); pthread_mutex_lock(&mu); int i=0; while(i<nk&&memcmp(keys[i].ba,k.ba,6)) i++; if(i<nk) memmove(keys+i,keys+i+1,(--nk-i)*sizeof*keys); if(nk==32) memmove(keys,keys+1,(--nk)*sizeof*keys); keys[nk++]=k; keys_save(); struct dev*v=dv_get(k.ba,1); if(v){ v->paired=1; devs_save(); chg(); } pthread_mutex_unlock(&mu); say("已配对 %s\n",ba_s(k.ba)); } break;      /* new link key */
     case 0xb: if(n>=13){ char nm[100]; int l=d[11]|d[12]<<8; name_of(d+13,l<n-13?l:n-13,nm,100); u32 c=cls_of(d+13,l<n-13?l:n-13); pthread_mutex_lock(&mu); struct dev*v=dv_get(d,1); if(v){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); v->conn=1; v->tries=0; v->tc=ts.tv_sec; int w=0; if(c&&c!=v->cls) v->cls=c,w=1; if(*nm&&strcmp(nm,v->name)) snprintf(v->name,80,"%.79s",nm),w=1; if(w&&v->paired) devs_save(); chg(); } pthread_mutex_unlock(&mu); say("蓝牙已连接 %s %s\n",ba_s(d),nm); } break;
     case 0x12: if(n>=14){ char nm[100]; int l=d[12]|d[13]<<8; if(l>n-14) l=n-14; name_of(d+14,l,nm,100); u32 fl=d[8]|d[9]<<8|d[10]<<16|(u32)d[11]<<24,c=cls_of(d+14,l); pthread_mutex_lock(&mu); struct dev*v=dv_get(d,1); if(v){ v->seen=1; if(c) v->cls=c; int w=*nm&&strcmp(nm,v->name); if(w){ snprintf(v->name,80,"%.79s",nm); if(v->paired) devs_save(); } } int kn=v&&*v->name; pthread_mutex_unlock(&mu); if(fl&1){ u8 q[8]; memcpy(q,d,7); q[7]=kn; put(0x25,q,8); } chg(); } break;      /* found; the kernel asks whether it shall find out the name */
     case 0x13: if(n>=2){ mg_scan_on=d[1]; chg(); } break;
-    case 0xc: if(n>=7){ pthread_mutex_lock(&mu); struct dev*v=dv_get(d,0); if(v){ v->conn=0; chg(); } pthread_mutex_unlock(&mu); } if(n>=7) say("蓝牙已断开 %s（%d）\n",ba_s(d),n>7?d[7]:-1); break;
+    case 0xc:
+        if(n>=7){
+            link_down(d);
+            say("蓝牙已断开 %s（%d）\n",ba_s(d),n>7?d[7]:-1);
+        }
+        break;
     case 0xe: if(n>=8){ u8 r[24]={0}; memcpy(r,d,7); r[7]=4; memcpy(r+8,"0000",4); put(0x16,r,24); } break;      /* an old device asks for a PIN */
     case 0xf: if(n>=7){ put(0x1c,d,7); if(n>=12&&!d[7]) say("配对码 %06u\n",d[8]|d[9]<<8|d[10]<<16|(u32)d[11]<<24); } break;      /* the numbers are the same: yes */
     case 0x11: if(n>=8) say("配对失败 %s（%d）\n",ba_s(d),d[7]); break; } } }
@@ -60,6 +95,6 @@ int mg_init(int index,const char*name,const char*dir){ ix=index; snprintf(dir_,6
 void mg_scan(int on){ u8 t=1; if(on){ pthread_mutex_lock(&mu); for(int i=nd-1;i>=0;i--) if(!dv[i].paired&&!dv[i].conn) memmove(dv+i,dv+i+1,(--nd-i)*sizeof*dv); else dv[i].seen=0; pthread_mutex_unlock(&mu); chg(); put(0x23,&t,1); } else if(mg_scan_on) put(0x24,&t,1); }
 void mg_unpair(const u8*ba){ u8 b[8]={0}; memcpy(b,ba,6); b[7]=1; put(0x1b,b,8); pthread_mutex_lock(&mu); int i=0; while(i<nk&&memcmp(keys[i].ba,ba,6)) i++; if(i<nk){ memmove(keys+i,keys+i+1,(--nk-i)*sizeof*keys); keys_save(); } struct dev*d=dv_get(ba,0); if(d){ d->paired=0; d->busy=0; devs_save(); } pthread_mutex_unlock(&mu); chg(); }
 void mg_name(const char*name){ u8 n[249+11]={0}; snprintf((char*)n,248,"%s",name); snprintf((char*)n+249,11,"%s",name); put(0xf,n,260); }
-void mg_drop(const u8*ba){ u8 b[7]={0}; memcpy(b,ba,6); put(0x14,b,7); }
+void mg_drop(const u8*ba){ u8 b[7]={0}; memcpy(b,ba,6); put(MG_DISCONNECT,b,7); }
 void mg_down(void){ if(ms<0) return; u8 d[3]={0,0,0}; cmd(6,d,3); cmd1(5,0); }
 int l2_listen(int psm,int imtu){ int f=socket(AF_BT,SOCK_SEQPACKET|SOCK_CLOEXEC,0); struct l2 a={AF_BT,psm}; memcpy(a.ba,my_ba,6); if(f<0||bind(f,(void*)&a,14)<0){ say("端口 %d：%s（旧的蓝牙服务还在运行？）\n",psm,strerror(errno)); if(f>=0) close(f); return -1; } if(imtu){ struct{ u16 om,im,fl; u8 mode,fcs,tx; u16 win; }o; socklen_t l=sizeof o; if(!getsockopt(f,6,1,&o,&l)){ o.im=imtu; setsockopt(f,6,1,&o,l); } } if(psm!=1){ u8 sec[2]={2,0}; setsockopt(f,274,4,sec,2); } listen(f,4); return f; }
