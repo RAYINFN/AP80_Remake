@@ -23,6 +23,31 @@ static int start_scan(const char *const *argv){
 
 void __wrap_apd(const char *fmt,...){}
 
+/* Intercept power requests at the UI/device boundary. */
+static int requested=-1;
+void __wrap_pw_go(int restart){ requested=restart; }
+
+static void power_test(void){
+    shell_power();
+    struct dlg *d=dlg_cur();
+    assert(d && d->n==2 && d->nb==1);
+    d->fn(d->b[0].id,d);
+    assert(!dlg_on() && requested==-1);
+    shell_power();
+    assert(shell_key(116,2) && !dlg_on() && requested==-1);
+    shell_power();
+    ui_now=msnow()+10001;
+    shell_tick();
+    assert(!dlg_on() && requested==-1);
+    for(int i=0;i<2;i++){
+        shell_power();
+        d=dlg_cur();
+        assert(d && d->it[i].k==D_ROW);
+        d->fn(d->it[i].id,d);
+        assert(!dlg_on() && requested==i);
+    }
+}
+
 int main(void){
     sd_pass(100);
     scan_pass(100);
@@ -62,5 +87,6 @@ int main(void){
     assert(radio_on() && nav_top()!=root);
     hp_pass(1000); /* simulated headset read fails */
     assert(!radio_on() && nav_top()==root);
+    power_test();
     return 0;
 }

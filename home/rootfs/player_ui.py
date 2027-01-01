@@ -44,13 +44,37 @@ def exercise(request, run, vm, work):
     assert grid.getpixel((180, 100)) == (85, 85, 85)
     for y in (168, 254, 340):
         assert grid.getpixel((24, y)) == (85, 85, 85)
+    tap(135, 454)
+    empty = shot("no-media", 2)
+    art_area = (76, 42, 284, 250)
+    def check_note(im):
+        pixels = list(im.crop(art_area).getdata())
+        assert all(r == g == b for r, g, b in pixels)
+        assert sum(r == 255 for r, g, b in pixels) > 200
+        assert pixels.count((0, 0, 0)) > 39000
+    check_note(empty)
+    tap(225, 454)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as f:
         f.setparams((1, 2, 44100, 44100*45, "NONE", "NONE"))
         f.writeframesraw(b"")
-    header = "".join("\\%03o" % v for v in buf.getvalue())
-    run("cd /mnt/sd_0 && { printf '" + header +
-        "'; dd if=/dev/zero bs=88200 count=45 2>/dev/null; } > Test.wav")
+    # Embed a deterministic two-colour PNG in a WAV ID3v2.3 APIC chunk.
+    png = io.BytesIO()
+    art = Image.new("RGB", (32, 32), (30, 160, 200))
+    art.paste((240, 160, 48), (16, 0, 32, 32))
+    art.save(png, format="PNG")
+    pic = b"\0image/png\0\x03\0" + png.getvalue()
+    frame = b"APIC" + len(pic).to_bytes(4, "big") + b"\0\0" + pic
+    size = bytes((len(frame) >> i) & 127 for i in (21, 14, 7, 0))
+    tag = b"ID3\x03\0\0" + size + frame
+    chunk = b"id3 " + len(tag).to_bytes(4, "little") + tag + bytes(len(tag) % 2)
+    for name, extra in (("Test", chunk), ("ZTest", b"")):
+        raw = bytearray(buf.getvalue())
+        raw[4:8] = (int.from_bytes(raw[4:8], "little")+len(extra)).to_bytes(4, "little")
+        header = "".join("\\%03o" % v for v in raw[:36]+extra+raw[36:])
+        run("cd /mnt/sd_0 && { printf '" + header +
+            "'; dd if=/dev/zero bs=88200 count=45 2>/dev/null; } > " + name + ".wav")
+    run("echo '[00:00.00]AP80 display test' >/mnt/sd_0/Test.lrc")
     # The VM exposes a disposable FAT volume. A second mount with identical
     # files must still run the scanner even if it can reuse all metadata.
     for insertion in range(2):
@@ -62,7 +86,7 @@ def exercise(request, run, vm, work):
                 break
             time.sleep(.2)
         print("Card mount", insertion+1, status, flush=True)
-        assert status.startswith("done 1 "), status
+        assert status.startswith("done 2 "), status
         time.sleep(.5)
 
     tap(245, 121)
@@ -77,7 +101,25 @@ def exercise(request, run, vm, work):
     shot("search")
     tap(102, 110)
     time.sleep(2)
-    shot("playing", 2)
+    playing = shot("playing", 2)
+    left = playing.getpixel((120, 146))
+    right = playing.getpixel((240, 146))
+    assert left[2] > left[0]+100 and right[0] > right[2]+100, (left, right)
+    assert not playing.crop((290, 34, 360, 254)).getbbox()
+    tap(36, 393)
+    lyrics = shot("lyrics", 2)
+    assert lyrics.crop(art_area) != playing.crop(art_area)
+    assert not lyrics.crop((309, 34, 354, 70)).getbbox()
+    tap(36, 393)
+    assert shot("restored", 2).crop(art_area) == playing.crop(art_area)
+    tap(252, 393)
+    time.sleep(1)
+    missing = shot("no-cover", 2)
+    check_note(missing)
+    assert missing.crop(art_area) != empty.crop(art_area)
+    tap(108, 393)
+    time.sleep(1)
+    assert shot("previous", 2).crop(art_area) == playing.crop(art_area)
     tap(225, 454)
     mini = shot("mini")
     request("k 115 1")
@@ -99,35 +141,36 @@ def exercise(request, run, vm, work):
     tap(315, 454)
     settings = shot("settings", 4)
     for i in range(1, 7):
-        assert settings.getpixel((180, 38+53*i)) == (85, 85, 85)
+        assert settings.getpixel((180, 38+54*i)) == (85, 85, 85)
     tap(140, 116)
     audio = shot("audio", 4)
     area = (0, 32, 350, 420)  # exclude the fading scrollbar
     assert audio.crop(area) != settings.crop(area)
     tap(40, 64)
     assert shot("audio-tap", 4).crop(area) == audio.crop(area)
-    tap(180, 298)
+    tap(180, 269)
     high = shot("gain-high", 4)
-    assert high.crop((265, 276, 340, 322)) != audio.crop((265, 276, 340, 322))
-    tap(180, 298)
+    assert high.crop((265, 246, 340, 292)) != audio.crop((265, 246, 340, 292))
+    tap(180, 269)
     tap(45, 452)
     assert shot("returned", 4).crop(area) == settings.crop(area)
     tap(225, 454)
     tap(315, 454)
     tap(120, 274)
     shot("power", 4)
-    tap(120, 134)
+    tap(120, 107)
     shot("shutdown-menu", None)
     tap(8, 220)
     tap(45, 454)
     tap(120, 330)
     shot("system", 4)
-    tap(120, 292)
+    tap(120, 269)
     storage = shot("storage", 4)
     assert any(r > 190 and r > b+35 for r,g,b in storage.crop((28, 110, 332, 300)).getdata())
     tap(225, 454)
     tap(88, 342)
     files = shot("files")
+    assert files.getpixel((180, 134)) == (85, 85, 85)
     assert not files.crop((10, 290, 350, 370)).getbbox()
     tap(45, 452)
     before = shot("radio-disabled")
@@ -136,4 +179,11 @@ def exercise(request, run, vm, work):
     assert before.crop((184, 313, 348, 380)) == after.crop((184, 313, 348, 380))
     assert max(before.crop((184, 313, 348, 380)).convert("L").getdata()) < 130
     tap(45, 452)
+    request("k 116 1")
+    time.sleep(1.5)
+    request("k 116 0")
+    time.sleep(.5)
+    shot("power-menu", None)
+    tap(180, 329)
+    assert shot("cancelled").crop((12, 82, 348, 380)) == before.crop((12, 82, 348, 380))
     print("Player navigation verified")

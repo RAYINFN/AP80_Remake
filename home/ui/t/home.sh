@@ -20,6 +20,6 @@ for obj in "$objects"/*.o; do
     case "${obj##*/}" in sys.o|loop.o|home.o) continue;; esac
     set -- "$@" "$obj"
 done
-mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=apd \
+mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=apd,--wrap=pw_go \
     "$here/device.c" "$@" -lpthread -lm -o "$work/test"
 qemu-mipsel "$work/test"

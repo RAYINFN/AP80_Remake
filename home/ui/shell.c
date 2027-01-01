@@ -13,7 +13,7 @@ static void clock_(char*o){ time_t t=time(0); struct tm m; localtime_r(&t,&m); i
 static void battery(int x,int y,u32 c){ int pc=B.pc; r_rrect(x,y,24,12,4,ALLC,A(c,0x60)); r_rrect(x+25,y+4,2,4,1,BR|TR,A(c,0x60)); int w=pc<0?0:MAX(pc*24/100,3); u32 f=B.st==1?th->accent:pc>=0&&pc<=15?0xfff0524f:c; r_clip(x,y,w,12,0); r_rrect(x,y,24,12,4,ALLC,f); r_pop(); if(B.st==1) r_icon(IC_BOLT,x+6,y,12,WHITE); }
 static void status(u32 c){ char b[24]; clock_(b); r_cbtext(0,360,18,14,c,b); int x=10; if(N.has||radio_on()){ r_icon(N.play||radio_on()?IC_PLAY:IC_PAUSE,x,6,14,c); x+=19; } if(con_bt()||bt_get()){ r_icon(IC_BT,x,5,16,con_bt()||bt_out()?c:A(c,0x90)); x+=19; } if(con_usb()){ r_icon(IC_USB,x,5,16,c); x+=19; } if(lineout()){ r_text(x+1,18,12,c,"LO",24); x+=22; } if(scan_run()) ui_spin(x+8,13,6,c); snprintf(b,24,B.pc<0?"--":"%d%%",B.pc); battery(322,7,c); r_rtext(317,18,13,c,b,50); }
 
-static int W_on(void); void dlg_off(void);
+
 static void usb_cb(int id,struct dlg*d){ dlg_close(); if(id) usb_mode_set(id-1); }
 void shell_usb(void){ dlg_new(T("USB 模式","USB mode"),0); static const char*const z[4]={"USB DAC（声卡）","U 盘（传输文件）",0,"串口调试"},*const e[4]={"USB DAC","Mass storage",0,"Serial console"}; int m=usb_mode(); for(int i=0;i<4;i++){ if(!z[i]) continue; struct ditem*t=dlg_add(D_ROW,i+1,zh?z[i]:e[i]); t->on=i==m; } dlg_show(usb_cb); }
 static int nav_event(void*u,struct ev*e){
@@ -78,24 +78,53 @@ static void volume(void){
     hit(-1,0,26,360,54,0);
 }
 /* ---- power ---- */
-static struct{ int on,go,at; u32 t; struct spring s; } W;
-static int W_on(void){ return W.on; } void shell_power(void){ if(W.on) return; W.on=1; W.t=msnow(); W.s.to=1; ui_dirty(); } static void power_end(void){ if(!W.on) return; W.on=0; W.s.to=0; pw_free(); ui_dirty(); }
-static int power_ev(void*u,struct ev*e){ W.t=msnow(); if(e->t==EV_TAP){ if(e->id==1||e->id==2){ W.go=e->id; W.t=msnow(); } else power_end(); } return 1; }
-static void power(void){ if(W.on&&!W.go&&(int)(ui_now-W.t)>10000) power_end(); if(W.on) ui_after(500); if(!spring(&W.s,17)&&!W.on) return; float q=CLAMP(W.s.v,0,1); hit_owner(power_ev,0); r_push(0,0,(int)(255*q)); r_rect(0,0,360,480,W.go?0xff000000:0xd8080a0d); hit(-1,0,0,360,480,0); if(!W.go){ static const u32 c[2]={0xffe0504c,0xff2f7df0}; for(int i=0;i<2;i++){ int x=i?258:102,y=205; r_rrect(x-38,y-38,76,76,38,ALLC,c[i]); if(hot(i+1)) r_rrect(x-38,y-38,76,76,38,ALLC,0x30ffffff); r_icon(i?IC_RESTART:IC_POWER,x-20,y-20,40,WHITE); r_ctext(x-75,150,y+74,18,WHITE,i?T("重启","Restart"):T("关机","Power off")); hit(i+1,x-60,y-60,120,150,0); } r_rrect(156,366,48,48,24,ALLC,WHITE); r_icon(IC_CLOSE,168,378,24,0xff101216); hit(3,110,340,140,100,0); } r_pop(); if(W.go&&++W.at>2){ int g=W.go; pw_go(g==2); W.go=0; } if(W.go) ui_dirty(); }
-int shell_key(int code,int down){ if(!W.on) return 0; if(down!=2) power_end(); return 1; }
+static u32 power_deadline;
+static void power_choice(int id,struct dlg*d){
+    dlg_close();
+    if(id==1||id==2) pw_go(id==2);
+}
+static int power_visible(void){
+    struct dlg*d=dlg_cur();
+    return d&&d->fn==power_choice;
+}
+void shell_power(void){
+    struct dlg*d=dlg_cur();
+    if(d&&d->lock) return;
+    V.on=0;
+    power_deadline=msnow()+10000;
+    if(power_visible()) return;
+    dlg_new(T("电源","Power"),0);
+    dlg_add(D_ROW,1,T("关机","Power off"));
+    dlg_add(D_ROW,2,T("重启","Restart"));
+    dlg_btn(0,1,T("取消","Cancel"));
+    dlg_show(power_choice);
+}
+int shell_key(int code,int down){
+    if(!power_visible()) return 0;
+    dlg_close();
+    return 1;
+}
 /* ---- all together, above the pages ---- */
 /* Only pages drawing a progress indicator request playback time updates. */
-void shell_tick(void){ N.watch=0; batt(&B); }
+void shell_tick(void){
+    N.watch=0;
+    batt(&B);
+    if(power_visible()){
+        int remaining=(int)(power_deadline-ui_now);
+        if(remaining>0) ui_after(remaining);
+        else dlg_close();
+    }
+}
 void shell_draw(void){
  struct page*p=nav_top();
- if(p&&!(p->c->flags&(PF_GUIDE|PF_NOBAR))&&!W_on()){
+ if(p&&!(p->c->flags&(PF_GUIDE|PF_NOBAR))){
    footer(p);
    r_rect(0,0,360,26,th->bg);
    r_rect(8,25,344,1,0xff777777);
  }
  ui_dialogs();
  if(p&&!(p->c->flags&PF_NOBAR)) status(th->text);
- volume(); ui_notices(); power();
+ volume(); ui_notices();
 }
 void shell_off(void){ V.on=0; ui_dirty(); }
 void shell_init(void){}

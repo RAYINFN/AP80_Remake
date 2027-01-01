@@ -74,8 +74,12 @@ try:
         print("Failed /data mount blocked startup, no player processes")
         sys.exit(0)
 
+    # The media scanner also runs as apd (-m). Track only the persistent
+    # playback daemon (-S), including during boot and watchdog recovery.
+    daemons = """pidof ap80 && ps | awk '$3=="/usr/bin/apd" && $4=="-S" {print $1}'"""
+    ready = daemons + " && test -s /tmp/fb.raw && echo active"
     for _ in range(100):
-        ids = run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+        ids = run(ready)
         if len(ids.split()) == 3 and ids.endswith("active") and ids.split()[0].isdigit():
             break
         time.sleep(.2)
@@ -89,7 +93,7 @@ try:
     print(run("cat /proc/uptime; grep -E 'MemAvailable|MemFree|Cached:|SReclaimable' /proc/meminfo; "
               "cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes; "
               "ps | grep -v '\\[' | head -30"))
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    assert ids == run(ready)
     assert run("test -f /tmp/start.ok && echo started") == "started"
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
@@ -115,7 +119,7 @@ try:
     after = run("md5sum /tmp/fb.raw")
     print("Touch test:", before, after)
     assert before and after and before != after
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    assert ids == run(ready)
     # One command per agent line. No periodic probes during the idle interval.
     sample = ("cat /proc/uptime; for p in $(pidof ap80 apd ap80-watch ap80.sh); do "
               "echo PID=$p; grep -E '^(Name|VmRSS|RssAnon|voluntary_ctxt_switches):' /proc/$p/status; "
@@ -142,14 +146,14 @@ try:
     assert t1 - t0 >= 9.9 and start_counts.keys() == end_counts.keys()
     for pid, count in end_counts.items():
         print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    assert ids == run(ready)
     if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         watcher = run("pidof ap80-watch")
         assert watcher.isdigit()
         ui, audio, _ = ids.split()
         run(f"kill -KILL {ui}")
         for _ in range(100):
-            new = run("pidof ap80 && pidof apd").split()
+            new = run(daemons).split()
             if len(new) == 2 and new[0] != ui and new[1] != audio:
                 break
             time.sleep(.2)

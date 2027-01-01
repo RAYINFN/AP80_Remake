@@ -339,7 +339,7 @@ int fj_go(int op,int n,char**src,const char*dst){ if(job.run) return -1; memset(
 void fj_get(struct fjob*j){ *j=(struct fjob){job.run,job.done,job.scanning,job.ask,job.cancel,job.err,job.nf,job.skipped,job.op,job.cur,job.tot,job.name,job.errname}; } void fj_ans(int a){ job.ask=0; __sync_synchronize(); job.ans=a; } void fj_cancel(void){ job.cancel=1; } void fj_end(void){ if(!job.done) return; for(int i=0;i<job.n;i++) free(job.src[i]); free(job.src); job.src=0; job.n=0; job.run=0; }
 
 /* ---- keys ---- the knob, the buttons, the remote on the cable and what headphones send over the air */
-static u32 pw_t,ig_t; static int pw_long; void pw_free(void){} static struct{ int c; u32 t,n; int rem; } hk;
+static u32 pw_t,ig_t; static int pw_long; static struct{ int c; u32 t,n; int rem; } hk;
 static void vol_step(int d){ if(gset(91)) return; if(lineout()){ static u32 t; if((int)(msnow()-t)>2500){ t=msnow(); toast(T("线路输出时音量固定","The volume of the line output is fixed")); } return; } int v=vol_get()+d; if(v<0||v>vol_max()) v=vol_get(); sset(17,v); if(lit&&!0) shell_volume(); }
 static void key_do(int c,int v,int rem){ u32 n=msnow(); if(c==116){ if(v==1){ pw_t=n|1; pw_long=0; } else if(v==0){ int s=pw_t&&!pw_long; pw_t=0; if((int)(n-ig_t)<900) return; if(!s) return; if(shell_key(0,2)) return; if(lit) scr_off(260); else scr_on(); s_awake(); } return; }
     int use=lit||rem||gset(6); if(v&&lit){ s_awake(); if(shell_key(c,1)) return; } if(!use) return; key_t=n;

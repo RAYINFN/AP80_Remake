@@ -39,7 +39,7 @@ struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),n
 struct page*nav_has(const struct pclass*c);      /* only among the pages of the program in front */
 /* ---- controls ---- */
 enum{ SETTING_X=28, MEDIA_X=24, SLIDER_X=118, SLIDER_W=168 };
-#define TOP 110                                   /* end of the head */
+enum{ STATUS_H=26, ROW_H=54, TOP=STATUS_H+ROW_H, HEAD_MID=STATUS_H+ROW_H/2 };
 #define ID_HEAD 0x7f00                            /* round button; head choices: +1... */
 void head(int x,const char*title,const char*sub); int head_bar(int n,const char*const*s,int on,int menu);
 void head_act(int id,int icon);                   /* round sign at the right end of the title */

@@ -66,7 +66,7 @@ static void draw_bt(void){ static int look; int on=bt_get(); row(500,T("蓝牙",
     list_head(T("已配对","Paired")); draw_devs(1); if(BT.scan) look=1; if(look){ list_head(T("可用设备","Available devices")); draw_devs(0); } { int b=BT.scan; row(502,b?T("正在搜索","Searching"):T("搜索设备","Search for devices"),0,0,0); if(b) ui_spin(320,ls.y-27,8,th->dim); } }
 /* ---- storage ---- */
 static void draw_stor(int w){
-    int y=row_box(0,92,0);
+    int y=row_box(0,ROW_H,0);
     if(y<0) return;
     struct stor st;
     stor(w,&st);
@@ -79,10 +79,10 @@ static void draw_stor(int w){
         fsize(total,st.total);
         snprintf(label,sizeof label,T("已用 %s / %s","%s used / %s"),used,total);
     }else strcpy(label,st.in?T("不可用","Unavailable"):T("未插入","Not inserted"));
-    r_text(28,y+29,fs(),th->text,w?T("内部存储","Internal storage"):T("SD 卡","SD card"),300);
-    r_rect(28,y+42,304,10,th->btn2);
-    if(width) r_rect(28,y+42,width,10,th->accent);
-    r_text(28,y+75,15,th->dim,label,304);
+    r_text(28,y+21,MIN(fs(),18),th->text,w?T("内部存储","Internal storage"):T("SD 卡","SD card"),300);
+    r_rect(28,y+45,304,4,th->btn2);
+    if(width) r_rect(28,y+45,width,4,th->accent);
+    r_text(28,y+39,14,th->dim,label,304);
 }
 static void draw_power(void){
     row(600,T("自动关机","Auto power off"),0,ao_name(ao_get()),0);
@@ -108,12 +108,12 @@ static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); if(p->a==S_ROOT){
     static const char*z[]={"蓝牙","音频设置","播放设置","显示与亮度","电源管理","系统设置","关于本机"};
     static const char*en[]={"Bluetooth","Audio","Playback","Display","Power","System","About"};
     for(int i=0;i<COUNT(sections);i++){
-      int y=38+i*53,id=sections[i];
-      ui_press(id,10,y,340,53,0);
+      int y=(NAV_Y+STATUS_H-COUNT(sections)*ROW_H)/2+i*ROW_H,id=sections[i];
+      ui_press(id,10,y,340,ROW_H,0);
       if(i) r_rect(SETTING_X,y,360-2*SETTING_X,1,th->line);
       r_text(SETTING_X,y+27+fs()*3/8,fs(),WHITE,T(z[i],en[i]),230);
       if(!i) r_rtext(332,y+33,16,bt_get()?th->accent:th->dim,bt_get()?T("开启","On"):T("关闭","Off"),70);
-      hit(id,0,y,360,53,0);
+      hit(id,0,y,360,ROW_H,0);
     }
     return;
   }

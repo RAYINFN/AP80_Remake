@@ -22,7 +22,7 @@ int scan_run(void); void scan_request(void); extern int scan_gen,sd_gen;        
 /* automatic lock and switching off */
 int  al_get(void); void al_set(int i); const char*al_name(int i); int ao_get(void); void ao_set(int i); const char*ao_name(int i);
 /* power */
-void pw_go(int restart),s_reset(int all); void pw_free(void);
+void pw_go(int restart),s_reset(int all);
 int about_row(int i,char*label,char*value); void clock_put(const int*v);      /* year, month 0.., day 0.., hour, minute */
 struct stor{ int in,ok; u64 total,free; }; int stor(int w,struct stor*s); void stor_ask(void); int sd_there(void),sd_wait(void);
 int  upd_look(char*v,int z),upd_room(char*need,char*fr); void upd_skip(void),upd_go(void);

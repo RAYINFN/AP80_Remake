@@ -147,10 +147,10 @@ int scroll_sees(int y,int h){ int b[4]; r_bounds(b); y+=r_y(); return y<b[3]&&y+
 /* ---- controls ---- */
 void ui_press(int id,int x,int y,int w,int h,int r){ if(hot(id)) r_rrect(x,y,w,h,r,ALLC,th->press); }
 void head(int x,const char*t,const char*sub){
-    r_btext(x,sub?64:74,sub?18:20,th->text,t,264);
-    if(sub) r_text(x,83,13,th->dim,sub,264);
+    r_btext(x,sub?HEAD_MID:HEAD_MID+7,sub?18:20,th->text,t,264);
+    if(sub) r_text(x,HEAD_MID+18,13,th->dim,sub,264);
 }
-void head_act(int id,int ic){ if(hot(id)) r_rrect(296,44,46,46,23,ALLC,th->btn2); r_icon(ic,307,55,24,th->text); hit(id,286,34,74,68,0); }
+void head_act(int id,int ic){ if(hot(id)) r_rrect(296,HEAD_MID-23,46,46,23,ALLC,th->btn2); r_icon(ic,307,HEAD_MID-12,24,th->text); hit(id,286,STATUS_H,74,ROW_H,0); }
 int head_bar(int n,const char*const*s,int on,int menu){
 
     int w=336/n;
@@ -160,9 +160,9 @@ int head_bar(int n,const char*const*s,int on,int menu){
         while(z>12&&btw(s[i],z)>m) z--;
         int t=MIN(btw(s[i],z),m),X=x+(w-t-(menu?14:0))/2;
         u32 color=hot(id)||i==on?th->accent:th->text;
-        r_btext(X,67+z*3/8,z,color,s[i],m+2);
-        if(menu) r_icon(IC_DOWN,X+t+2,60,15,color);
-        hit(id,x,34,w,68,0);
+        r_btext(X,HEAD_MID+z*3/8,z,color,s[i],m+2);
+        if(menu) r_icon(IC_DOWN,X+t+2,HEAD_MID-7,15,color);
+        hit(id,x,STATUS_H,w,ROW_H,0);
     }
     return w;
 }
@@ -170,18 +170,18 @@ struct list ls;
 void list_begin(struct page*p,int y1){ scroll_begin(&p->s,TOP,y1); memset(&ls,0,sizeof ls); ls.card=-1; }
 void list_end(struct page*p){ list_card_end(); scroll_end(&p->s,ls.y+24); }
 void list_card(void){ list_card_end(); ls.y0=ls.y; ls.n=0; ls.card=-1; ls.first=1; }
-void list_card_end(void){ if(ls.first==1){ r_height(ls.card,ls.y-ls.y0); ls.first=0; ls.card=-1; ls.y+=12; } }
+void list_card_end(void){ if(ls.first==1){ r_height(ls.card,ls.y-ls.y0); ls.first=0; ls.card=-1; if(!ls.dividers) ls.y+=12; } }
 void list_gap(int h){ list_card_end(); ls.y+=h; }
 void list_head(const char*s){ list_card_end(); r_text(28,ls.y+20,15,th->dim,s,300); ls.y+=30; }
 int row_box(int id,int h,int fl){ if(ls.first!=1) list_card(); int y=ls.y; ls.y+=h; int k=ls.n++; if(!scroll_sees(y,h)) return -1;
     if(ls.dividers&&k) r_rect(SETTING_X,y,360-2*SETTING_X,1,th->line);
     if(id){ ui_press(id,15,y+3,330,h-6,15); hit(id,12,y,336,h,H_LONG); } return y; }
 void ui_tile(int ic,int x,int y,int sz,u32 t){ r_icon(ic,x+3,y+3,sz-6,th->text); }
-int row(int id,const char*t,const char*sub,const char*val,int fl){ int h=sub?64:54,F=fs(),y=row_box(fl&R_OFF?0:id,h,fl); if(y<0) return -1; int x=28,m=y+h/2,x1=332; u32 ct=fl&R_OFF?th->faint:fl&R_RED?th->danger:th->text; if((fl&R_CHECK)&&(fl&R_ON)) ct=th->accent;
+int row(int id,const char*t,const char*sub,const char*val,int fl){ int h=sub?64:ROW_H,F=fs(),y=row_box(fl&R_OFF?0:id,h,fl); if(y<0) return -1; int x=28,m=y+h/2,x1=332; u32 ct=fl&R_OFF?th->faint:fl&R_RED?th->danger:th->text; if((fl&R_CHECK)&&(fl&R_ON)) ct=th->accent;
     if(fl&R_SW){ ui_switch(x1-48,m-14,fl&R_ON?1:0,id); x1-=58; }
     int tw_=tw(t,F); if(val&&*val){ int v=MIN(tw(val,16),MAX(x1-x-tw_-14,90)); r_rtext(x1,m+6,16,fl&R_ON?th->accent:th->dim,val,v); x1-=v+12; } r_text(x,sub?m-3:m+F*3/8,F,ct,t,x1-x); if(sub) r_text(x,m+19,14,th->dim,sub,x1-x); return y; }
 int row_slider(int id,const char*label,float v,const char*val){
-    int y=row_box(0,54,0);
+    int y=row_box(0,ROW_H,0);
     if(y<0) return -1;
     int z=fs();
     while(z>12&&tw(label,z)>SLIDER_X-SETTING_X-8) z--;

@@ -48,10 +48,18 @@ int words_now(void){ int c=-1; if(!L.timed) return -1; int p=N.pos+250; for(int 
 /* ---- cover ---- a helper takes it out of the music file */
 static u32*cv;
 static struct image cim={0,CV,CV,CV,0,IM_RGB};
-static void newpic(int ok){ N.pic=ok; N.ver++; ui_dirty(); }
+static void newpic(int ok){
+    /* Local and Bluetooth decoders reuse cv. Invalidate cached tiles even
+       when the allocation is unchanged between tracks. */
+    cim.px=ok?cv:0;
+    cim.gen=r_gen();
+    N.pic=ok;
+    N.ver++;
+    ui_dirty();
+}
 static int cpid,cser; static void cover_ask(void){ static char o[2][40]; if(N.bt) return; if(cpid&&run_alive(cpid)) S2(4037,cpid,15); cser++; int k=cser&1; snprintf(o[k],40,"/tmp/cover.%d",k); k_unlink(o[k]); const char*const v[]={"/usr/bin/wallconv","-m",N.path,o[k],"208",0}; cpid=run_go(v); }
 static void cover_take(void){ if(!cpid||run_alive(cpid)) return; cpid=0; if(N.bt) return; char p[40]; snprintf(p,40,"/tmp/cover.%d",cser&1); int f=k_open(p,0,0),ok=0; if(f>=0){ if(!cv) cv=malloc(CV*CV*4); if(cv){ int n=0,r; while(n<CV*CV*4&&(r=k_read(f,(u8*)cv+n,CV*CV*4-n))>0) n+=r; ok=n==CV*CV*4; } k_close(f); k_unlink(p); } newpic(ok); }
-const struct image*song_pic(void){ return N.pic&&cv?&cim:0; }
+const struct image*song_pic(void){ return N.has&&cim.px?&cim:0; }
 /* ---- the list that is played ---- it lies in a file that the service reads too; what it was made of is kept, for the next start and for "go on with the next folder" */
 #define QF "/tmp/apd.q"
 #define LASTF "/data/ap80_last"
@@ -75,13 +83,13 @@ static void set(char*o,const char*s){ if(strcmp(o,s)){ snprintf(o,200,"%s",s); u
 struct sref song_ref(void){ return (struct sref){N.r,N.path,N.a,N.b}; } int song_is(const char*p,u32 a){ return N.has&&!N.bt&&a==N.a&&!strcmp(p,N.path); }
 static void names(void){ struct sref s=song_ref(); char b[200]; set(N.t,sref_t(&s,b,200)); set(N.a_,sref_a(&s)); const struct librec*r=lib_rec(N.r); set(N.al,r?lib_s(r->album):""); }
 /* another song: s may point into N */
-static void take(const struct sref*s){ int same=N.has&&!N.bt&&!strcmp(s->path,N.path); int piece=same&&s->a!=N.a; if(same&&!piece&&*N.t){ N.r=s->r; names(); return; } if(!same) snprintf(N.path,sizeof N.path,"%s",s->path); N.a=s->a; N.b=s->b; N.r=lib_find(N.path,N.a); const struct librec*r=lib_rec(N.r); N.dur=r?(int)r->dur:0; if(!same) *N.fmt=0; names(); struct sref q=song_ref(); N.fav=ul_has(UL_FAV,&q); L.ok=0; N.ver++; ui_dirty(); if(!same){ if(!cv) newpic(0); cover_ask(); } ul_add(UL_HIS,&q,1,100); }
+static void take(const struct sref*s){ int same=N.has&&!N.bt&&!strcmp(s->path,N.path); int piece=same&&s->a!=N.a; if(same&&!piece&&*N.t){ N.r=s->r; names(); return; } if(!same) snprintf(N.path,sizeof N.path,"%s",s->path); N.a=s->a; N.b=s->b; N.r=lib_find(N.path,N.a); const struct librec*r=lib_rec(N.r); N.dur=r?(int)r->dur:0; if(!same) *N.fmt=0; names(); struct sref q=song_ref(); N.fav=ul_has(UL_FAV,&q); L.ok=0; N.ver++; ui_dirty(); if(!same){ newpic(0); cover_ask(); } ul_add(UL_HIS,&q,1,100); }
 int is_fav(const struct sref*s){ return ul_has(UL_FAV,s); }
 void fav_set(const struct sref*s,int on){ if(on) ul_add(UL_FAV,s,0,0); else ul_del(UL_FAV,s); if(song_is(s->path,s->a)) N.fav=on; ui_dirty(); }
 void song_fav(void){ if(!N.has||N.bt) return; struct sref s=song_ref(); fav_set(&s,!N.fav); }
 static u32 seekt; void song_seek(int ms){ if(N.bt||N.dur<=0) return; ms=CLAMP(ms,0,MAX(N.dur-600,0)); N.pos=ms; seekt=msnow()|1; apd("seek %d.%03d",ms/1000,ms%1000); ui_dirty(); }
 static void own_poll(int fresh){ static int gen,ended=-1,bad,ser; u32 n=msnow(); if(gen!=lib_gen){ gen=lib_gen; if(N.has){ N.r=lib_find(N.path,N.a); names(); } } if(!apd_up()) return; if(mine){ if((int)(n-mine)>1500||(AP.n&&!strcmp(AP.path,N.path))) mine=0; else return; }
-    int has=AP.n>0; if(has!=N.has){ N.has=has; if(!has){ N.play=0; *N.path=0; *N.t=*N.a_=0; } N.ver++; ui_dirty(); } if(ended<0) ended=AP.ended; if(AP.ended!=ended){ ended=AP.ended; song_over(); } if(AP.bad!=bad){ if(AP.bad>bad&&!AP.st) toast(T("无法播放","Cannot be played")); bad=AP.bad; } if(!has) return; N.idx=AP.idx; N.cnt=AP.n;
+    int has=AP.n>0; if(has!=N.has){ N.has=has; if(!has){ N.play=0; *N.path=0; *N.t=*N.a_=*N.al=*N.fmt=0; N.pos=N.dur=N.fav=0; newpic(0); } N.ver++; ui_dirty(); } if(ended<0) ended=AP.ended; if(AP.ended!=ended){ ended=AP.ended; song_over(); } if(AP.bad!=bad){ if(AP.bad>bad&&!AP.st) toast(T("无法播放","Cannot be played")); bad=AP.bad; } if(!has) return; N.idx=AP.idx; N.cnt=AP.n;
     if(fresh&&(AP.ser!=ser||strcmp(AP.path,N.path))){ ser=AP.ser; struct sref s; struct list_*q=queue(); if(list_song(q,AP.idx,&s)&&!strcmp(s.path,AP.path)) take(&s); else { s=(struct sref){-1,AP.path,0,0}; take(&s); } song_keep(0); }
     if(AP.rate){ N.rate=AP.src_rate; N.bits=AP.bits; N.br=AP.br; if(strcmp(N.fmt,AP.kind)){ strcpy(N.fmt,AP.kind); ui_dirty(); } if(AP.len>0) N.dur=AP.len; if(AP.lrc&&L.ok&&!L.n) { static int tried; if(tried!=AP.ser){ tried=AP.ser; L.ok=0; } } }
     int pl=AP.st==1; if(pl!=N.play&&!(seekt&&(int)(n-seekt)<300)){ N.play=pl; ui_dirty(); if(!pl) song_keep(1); } int p=AP.pos+(pl&&AP.rate?(int)(n-AP.t):0); if(seekt&&(int)(n-seekt)<400) p=N.pos; else seekt=0; if(p<0) p=0; if(N.dur&&p>N.dur) p=N.dur; if(p/1000!=N.pos/1000) N.tick++; N.pos=p; }
