@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0+
-/* AP80 X1000E SFC: read the existing uImage in place, never execute it.
+/* AP80 X1000E SFC: read-only transport for kernel and RAM monitor.
  * One standard SPI phase, CPU receive only, inherited clocks and pins.
  */
 #ifdef AP80_MONITOR
@@ -69,19 +69,30 @@ static const struct nand_part *decode_id(const u8 *id)
 #ifndef AP80_MONITOR
 static bool root_mode;
 #endif
+#ifdef AP80_CHAIN
+static u32 slot_start, slot_end;
+#endif
 static int allowed_row(u32 row)
 {
 #ifndef AP80_MONITOR
 	if (root_mode)
 		return row >= ROOT_ROW && row < ROOT_ROW + 0x4000000U / NAND_PAGE;
 #endif
+#ifdef AP80_CHAIN
+	return row >= slot_start && row < slot_end;
+#else
 	return row >= KERNEL_ROW && row < KERNEL_ROW + WINDOW / NAND_PAGE;
+#endif
 }
 
 static int allowed_length(u32 bytes)
 {
 #ifndef AP80_MONITOR
 	if (root_mode && (bytes == NAND_PAGE + 64 || bytes == NAND_PAGE + 128))
+		return 1;
+#endif
+#ifdef AP80_CHAIN
+	if (bytes == NAND_PAGE + 64 || bytes == NAND_PAGE + 128)
 		return 1;
 #endif
 	return bytes == NAND_PAGE;
@@ -174,6 +185,7 @@ static int ready(u32 *status)
 	return -ETIMEDOUT;
 }
 
+#ifndef AP80_CHAIN
 /* Read whole pages from column zero only. 16 address + 8 dummy clocks
  * and 24 zero address bits have identical wire representation here. */
 static int read_row(const struct nand_part *part, u32 row, u32 *buf, char *ecc)
@@ -197,6 +209,7 @@ static int read_row(const struct nand_part *part, u32 row, u32 *buf, char *ecc)
 	return transfer(0x03, 0, 3, buf, NAND_PAGE);
 }
 
+#endif
 static u32 image_crc(u32 prev, u8 *buf, u32 len)
 {
 #ifdef AP80_MONITOR
@@ -211,6 +224,7 @@ static u32 read_be(const u8 *p)
 	return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3];
 }
 
+#ifndef AP80_CHAIN
 static int check_image(const struct nand_part *part)
 {
 	static u32 page[NAND_PAGE / 4];
@@ -260,6 +274,7 @@ static int check_image(const struct nand_part *part)
 	return crc == expected ? 0 : -EBADMSG;
 }
 
+#endif
 static const u32 saved_regs[] = {0x70, 0, 0x14, 0x30, 0x2c, 0x48};
 
 static int sfc_acquire(u32 *saved)
@@ -297,6 +312,9 @@ static int sfc_release(u32 *saved, int ret)
 	return ret;
 }
 
+#ifdef AP80_CHAIN
+#include "chain.inc"
+#else
 static int ap80_nand_verify(void)
 {
 	u32 saved[ARRAY_SIZE(saved_regs)];
@@ -347,3 +365,4 @@ static int __init ap80_nand_init(void)
 }
 device_initcall_sync(ap80_nand_init);
 #endif
+#endif /* AP80_CHAIN */

@@ -22,11 +22,18 @@ case ${NAND_TEST:-off} in
     off) ;;
     root) sed -i '/^#define CONFIG_BOOTARGS /s/"$/ ap80_nand=root ubi.mtd=ap80-root"/' include/configs/ap80.h ;;
     kernel) sed -i '/^#define CONFIG_BOOTARGS /s/"$/ ap80_nand=verify"/' include/configs/ap80.h ;;
-    monitor)
+    monitor|chain)
+        if [[ $NAND_TEST == chain ]]; then
+            python3 "$here/pair.py" "${AP80_LAB:?absolute kernel build directory}" --emit-pin board/ingenic/ap80/pin.inc
+            echo '#define CONFIG_SHA256 1' >> include/configs/ap80.h
+            echo '#define CONFIG_SYS_BOOTM_LEN 0x5f0000' >> include/configs/ap80.h
+            echo '#define AP80_CHAIN 1' >> board/ingenic/ap80/board.c
+            cp "$here/chain.inc" board/ingenic/ap80/
+        fi
         echo '#define CONFIG_MISC_INIT_R 1' >> include/configs/ap80.h
         echo '#define AP80_MONITOR 1' >> board/ingenic/ap80/board.c
         cat "$here/../board/ap80-nand.c" >> board/ingenic/ap80/board.c
         python3 "$here/../board/storage.py" --stock "${AP80_STOCK:-$here/../../../firmware/official/2.3/update.upt}" --emit board/ingenic/ap80/nand.inc
         ;;
-    *) echo "Expected NAND_TEST=off, root, kernel or monitor" >&2; exit 1 ;;
+    *) echo "Expected NAND_TEST=off, root, kernel, monitor or chain" >&2; exit 1 ;;
 esac

@@ -213,3 +213,21 @@ python3 kernel/board/storage.py --log /tmp/ap80-test7/malta/root.log
 ```
 
 Malta 测试使用同一个 MTD 适配层和 SDK 文件系统栈。底层由模拟 NAND 提供 64 MiB 分区，PEB 1 第二页和 PEB 3 第一页带坏块标记。测试卷使用自建的小型文件系统。正常测试检查 510 个好块、2 个坏块、读取标记文件和只写打开返回 EROFS。反例仅在独立的模拟器 ELF 副本中破坏一个数据字节，要求 UBIFS 报 CRC 错误且不出现通过标记。Malta 没有 AP80 屏幕与按键，日志中相关节点缺失符合预期。
+
+## 阶段 8　只读 NAND 启动选择实验
+
+从 home 目录执行。chain 仅用于已初始化 DDR、UART2 的 RAM 二级引导实验。必须预载同一构建的 ap80-lab.uImage 到 0x80600000，二级引导地址为 0x80100000。不要把二级引导写进闪存。此模式不含 SPL、DDR 训练、持久化环境或写入 NAND 的命令。
+
+```sh
+bash kernel/board/build.sh /tmp/ap80-board8
+AP80_LAB=/tmp/ap80-board8 NAND_TEST=chain bash kernel/uboot/build.sh /tmp/ap80-chain8
+python3 kernel/board/test-nand.py /tmp/ap80-chain8/ap80-lab.uImage
+```
+
+构建脚本用同一份实验内核生成 uImage 和内置 SHA-256 摘要，再检查摘要确实存在于链接后的二级引导中。主机测试还需要 zlib 与 OpenSSL 开发头文件。每次重新构建内核都需要重新配对。
+
+- 普通分区使用 [3,9) MiB，恢复分区使用 [9,16) MiB。按原厂启动命令分别限制逻辑镜像为 4、5 MiB。仅允许在当前分区内跳过坏块。每块 64 页，检查前两页的首个 OOB 字节。
+- 暂存地址 0x80c00000，最多使用到 0x81100000 之前。检查页 ECC、uImage 头与载荷 CRC，再比对整个 uImage 的摘要。摘要只绑定本次实验镜像，不提供硬件信任根。C9:51 和 BF:21 暂停在识别阶段，其他型号遇到未知 ECC 状态也拒绝该镜像。
+- 普通镜像损坏、超限、好块不足或摘要不匹配时尝试恢复分区。控制器超时直接退出。恢复镜像也必须与配对内核完全相同。只有通过检查且控制器释放成功才切换 bootcmd。原厂 2.3 及未配对恢复镜像都不会自动执行。
+- 串口输出 AP80 chain result=0 source=NAND 表示选中 NAND 暂存镜像。source=RAM 表示保留预载路径。回退只覆盖进入 bootm 前的选择过程，不能处理内核跳转后的死机。原厂设备没有配对 NAND 镜像时预期走 RAM。
+- 本阶段用原厂 2.3 内核和模拟恢复分区测试。没有独立原厂恢复镜像，也未验证实机 SFC 时序、板级交接或冷启动。

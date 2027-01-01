@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build U-Boot proper only. No SPL, NAND, environment storage or flash images.
+# Build U-Boot proper only. No SPL, NAND writes, persistent environment or flash images.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "${1:?output directory}"
@@ -31,9 +31,15 @@ test "$(stat -c %s u-boot.bin)" -le 262144
 cp u-boot.bin ../ap80-ram-stage2.bin
 cd ..
 sha256sum ap80-ram-stage2.bin > SHA256SUMS
-if [[ ${NAND_TEST:-off} == monitor ]]; then
+if [[ ${NAND_TEST:-off} == monitor || ${NAND_TEST:-off} == chain ]]; then
     python3 "$here/../board/verify.py" --monitor "$PWD"
 elif grep -q ' ap80_parts$' src/symbols; then
     echo 'Unexpected NAND monitor' >&2
     exit 1
+fi
+
+if [[ ${NAND_TEST:-off} == chain ]]; then
+    grep -q ' T sha256_csum_wd$' src/symbols
+    python3 "$here/pair.py" "$AP80_LAB" "$PWD"
+    sha256sum ap80-lab.uImage >> SHA256SUMS
 fi

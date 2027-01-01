@@ -1,5 +1,6 @@
 """Run the production SFC reader against the official uImage and a mock FIFO."""
 from pathlib import Path
+import hashlib
 import os
 import subprocess
 import sys
@@ -41,6 +42,11 @@ static u32 readl(void *);
 static void writel(u32, void *);
 '''
 tests = r'''
+#ifdef AP80_CHAIN
+static u8 lab[WINDOW];
+static unsigned int skip_blocks, bad_page, recovery_reads, lab_size;
+static bool normal_lab, recovery_lab;
+#endif
 static u32 regs[32], data[544], nwords, cursor, id, row, c0, b0;
 static u8 image[WINDOW];
 static unsigned int reads, writes, changed, stalled, gated, corrupt, overrun;
@@ -89,6 +95,13 @@ static void writel(u32 value, void *ptr)
         data[0] = addr == 0xb0 ? b0 : c0;
         break;
     case 0x13:
+#ifdef AP80_CHAIN
+        assert(width == 3 && !nwords && addr >= KERNEL_ROW && addr < ROOT_ROW);
+        assert((addr < RECOVERY_ROW) == (slot_start == KERNEL_ROW));
+        if (addr >= RECOVERY_ROW) recovery_reads++;
+        row = addr;
+        break;
+#endif
 #ifdef TEST_ROOT
         if (root_mode) {
             assert(width == 3 && !nwords && addr >= ROOT_ROW && addr < ROOT_ROW + ROOT_SIZE/NAND_PAGE);
@@ -100,6 +113,23 @@ static void writel(u32 value, void *ptr)
         row++;
         break;
     case 0x03:
+#ifdef AP80_CHAIN
+    {
+        u32 index = row - slot_start;
+        u32 skip = slot_start == KERNEL_ROW ? skip_blocks * BLOCK_ROWS : 0;
+        bool use_lab = slot_start == KERNEL_ROW ? normal_lab : recovery_lab;
+        assert(width == 3 && !addr && (nwords == 512 || nwords == 528 || nwords == 544));
+        memset(data, 0xff, sizeof(data));
+        if (index < skip) {
+            assert(index % BLOCK_ROWS <= bad_page && nwords > 512);
+            if (index % BLOCK_ROWS == bad_page) data[512] = 0xffffff00;
+        } else if (index - skip < WINDOW/NAND_PAGE) {
+            memcpy(data, (use_lab ? lab : image)+(index-skip)*NAND_PAGE, NAND_PAGE);
+            if (corrupt == index + 1) data[3] ^= 1;
+        }
+        break;
+    }
+#endif
 #ifdef TEST_ROOT
         if (root_mode) {
             assert(width == 3 && !addr && (nwords == 512 || nwords == 512 + root_chip->oob/4));
@@ -124,6 +154,9 @@ static void reset(u32 raw)
     nwords = cursor = row = reads = writes = c0 = changed = stalled = gated = corrupt = overrun = 0;
     id = raw; b0 = 16;
 }
+#ifdef AP80_CHAIN
+#include "test-chain.c"
+#else
 int main(int argc, char **argv)
 {
     unsigned int i;
@@ -193,6 +226,7 @@ int main(int argc, char **argv)
 #endif
     return 0;
 }
+#endif
 '''
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -204,7 +238,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with stock.open('rb') as f:
             f.seek(53479424)
             image.write_bytes(f.read(2502902))
-    reader = driver[driver.index('#define NAND_PAGE'):driver.index('int misc_init_r')].rsplit('#ifdef AP80_MONITOR', 1)[0]
+    reader = driver[driver.index('#define NAND_PAGE'):driver.index('#ifdef AP80_MONITOR\nint misc_init_r')] + '#endif\n'
     root_reader = (here/'ubi/root.inc').read_text().replace('#include "ap80-ro.h"', '')
     code = mock + reader + '\n#ifdef TEST_ROOT\n' + root_reader + '\n#endif\n' + tests
     subprocess.run(['cc', '-Wall', '-Werror', '-O2', '-I', root, '-x', 'c', '-', '-lz',
@@ -213,3 +247,25 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['cc', '-DTEST_ROOT', '-Wall', '-Werror', '-O2', '-I', root, '-x', 'c', '-', '-lz',
                     '-o', root/'test-root'], input=code, text=True, check=True)
     subprocess.run([root/'test-root', image], check=True)
+    if len(sys.argv) == 2:
+        lab = Path(sys.argv[1])
+        digest = hashlib.sha256(lab.read_bytes()).digest()
+        (root/'pin.inc').write_text(','.join(map(str, digest)))
+        (root/'sha256.h').write_text('''#include <openssl/sha.h>
+#define SHA256_SUM_LEN 32
+#define sha256_csum_wd(p,n,out,chunk) SHA256(p,n,out)
+static u8 stage[0x500000];
+#define STAGE_ADDR stage
+static int selected;
+static int test_setenv(const char *key, const char *value)
+{
+    assert(!strcmp(key, "bootcmd") && !strcmp(value, "bootm 0x80c00000"));
+    selected++;
+    return 0;
+}
+#define setenv test_setenv
+''')
+        subprocess.run(['cc', '-DAP80_CHAIN', '-Wall', '-Werror', '-O2', '-I', root,
+                        '-I', here.parent/'uboot', '-I', here, '-x', 'c', '-', '-lz', '-lcrypto',
+                        '-o', root/'chain'], input=code, text=True, check=True)
+        subprocess.run([root/'chain', image, lab], check=True)
