@@ -62,7 +62,13 @@ static void ck_find(const char*file,const char*after,u8*b){ int f=xopen(file,RD,
     for(;i+2<n&&!*ck_ver;i++) if(b[i]>='1'&&b[i]<='9'&&(!i||b[i-1]<=' ')){ int k=0,dot=0; while(k<20&&((b[i+k]>='0'&&b[i+k]<='9')||(b[i+k]>='A'&&b[i+k]<='Z')||(b[i+k]>='a'&&b[i+k]<='z')||b[i+k]=='.')) dot|=b[i+k]=='.',k++; if(!dot||b[i+k]>' '||b[i+k-1]=='.') continue; char v[24]; memcpy(v,b+i,k); v[k]=0; memcpy(ck_ver,v,24); } }
 static void*ck_main(void*x){ (void)x; const char*fake=getenv("REC_VER"); if(fake){ snprintf(ck_ver,24,"%s",fake+1); __sync_synchronize(); ck_bad=*fake=='!'; ck_run=0; return 0; }
     int bad=0,n=mtd_find("rootfs",0),u=n<0?-1:ubi_attach(n),v=u<0?-1:ubi_vol(u,"rootfs"); u8*b=malloc(65537); char s[24]; snprintf(s,24,"ubi%d_%d",u,v); if(v<0||mount(s,"/root","ubifs",MS_RDONLY|MS_NOATIME,"chk_data_crc")){ say("system: mount %d",errno); bad=1; }
-    else { ck_find("/root/etc/ap80_version",0,b); if(!*ck_ver) ck_find("/root/usr/bin/usbdebug.sh","AP80",b); static const char*const must[]={"/root/bin/busybox","/root/usr/bin/hiby_player","/root/usr/lib/libfbfast.so"}; for(int i=0;i<3;i++) if(!exists(must[i])) bad=1; if(!bad&&ck_kernel()) { say("kernel: checksum"); bad=1; } if(!bad&&ck_tree("/root",b)) bad=1; umount("/root"); } free(b); if(!ck_stop){ ck_bad=bad; say("system %s %s",ck_ver,bad?"DAMAGED":"whole"); } __sync_synchronize(); ck_run=0; return 0; }
+    else { ck_find("/root/etc/ap80_version",0,b); if(!*ck_ver) ck_find("/root/usr/bin/usbdebug.sh","AP80",b);
+        if(!exists("/root/bin/busybox")) bad=1;
+        if(exists("/root/usr/bin/ap80-watch") || exists("/root/usr/bin/ap80")){
+            if(!exists("/root/usr/bin/ap80") || !exists("/root/usr/bin/ap80-watch") ||
+               !exists("/root/usr/bin/apd") || !exists("/root/usr/bin/apbt")) bad=1;
+        }else if(!exists("/root/usr/bin/hiby_player") || !exists("/root/usr/lib/libfbfast.so")) bad=1;
+         if(!bad&&ck_kernel()) { say("kernel: checksum"); bad=1; } if(!bad&&ck_tree("/root",b)) bad=1; umount("/root"); } free(b); if(!ck_stop){ ck_bad=bad; say("system %s %s",ck_ver,bad?"DAMAGED":"whole"); } __sync_synchronize(); ck_run=0; return 0; }
 static void ck_start(void){ if(ck_run) return; ck_stop=ck_bad=0; *ck_ver=0; ck_run=1; pthread_t t; if(pthread_create(&t,0,ck_main,0)) ck_run=0; else pthread_detach(t); }
 static void ck_end(void){ ck_stop=1; while(ck_run) nap(5); }
 #define DATA "/data"

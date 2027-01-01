@@ -1,5 +1,6 @@
-/* The panel: two buffers in the kernel, one of them is always free for the next picture. Also the ring that turns while the system starts. */
+/* The panel: two buffers in the kernel, one of them is always free for the next picture. */
 #include "gfx.h"
+#include "boot-logo.h"
 #include "loop.h"
 #include "panel.h"
 static int fd=-1,ready,nbuf=2; static char*fbp; static u32 smem; static u32 var[40];
@@ -56,7 +57,7 @@ static void queue_empty(void){
         S2(4166,t,0);
     }
 }
-static volatile int booting,bquit;
+static int booting;
 static void quick_init(void);
 static void trace_init(void){
     struct kst s;
@@ -64,7 +65,7 @@ static void trace_init(void){
     trace=k_open("/tmp/frame_stats.txt",1|0x100|0x200|0x80000,0644);
     trace_begin=sample_start=usnow();
 }
-int scr_begin(int*index,u32**base){ if(!scr_ready()) return 0; { static int once; if(!once){ once=1; quick_init(); trace_init(); } } if(booting){ bquit=1; for(int i=0;i<300&&booting;i++) nap(2); booting=0; front=-1; r_forget(); }
+int scr_begin(int*index,u32**base){ if(!scr_ready()) return 0; { static int once; if(!once){ once=1; quick_init(); trace_init(); } } if(booting){ booting=0; front=-1; r_forget(); }
     if(trace>=0) grab_at=usnow();
     int i=0;
     if(fbctl(GRAB,&i)<0||i<0||i>1){ stats.errors++; return 0; }
@@ -116,8 +117,12 @@ void scr_flip(void){
 }
 /* the panel sleeps and wakes; what it shows afterwards is not known */
 void scr_power(int on){ panel.valid=0; if(scr_sim||!ready) return; int v=!on; S3(4054,fd,0x80044620u,&v); if(on) S3(4054,fd,0x4606,var); r_forget(); }
-static void*ring(void*x){ enum{ S=72 }; static u8 cov[S][S],ang[S][S]; for(int y=0;y<S;y++) for(int k=0;k<S;k++){ float dx=k+.5f-S/2,dy=y+.5f-S/2,d=__builtin_sqrtf(dx*dx+dy*dy),a=d>29?3.2f-d+29:3.2f-29+d; cov[y][k]=(u8)(CLAMP(a,0,1)*255); float ax=dx<0?-dx:dx,ay=dy<0?-dy:dy,q=ax<ay?ax/ay:ay/ax,t=q*(.7854f+.273f*(1-q)); if(ax>ay) t=1.5708f-t; if(dy>0) t=3.1416f-t; if(dx<0) t=6.2832f-t; ang[y][k]=(u8)(int)(t*40.743f); }
-    u32 t0=msnow(); for(int n=0;!bquit;n++){ int i=0; if(fbctl(GRAB,&i)<0){ nap(16); continue; } if(i<0||i>1) i=0; int t=(int)(msnow()-t0),dim=t<250?t*256/250:256,ph=(t*1000/16*256/59375)&255; u32*o=buf(i); if(n<2) for(int k=0;k<SW*SH;k++) o[k]=0xff000000;
-        for(int y=0;y<S;y++) for(int k=0;k<S;k++) if(cov[y][k]){ int v=MAX(255-((ph-ang[y][k])&255)*255/215,26)*cov[y][k]/255*dim>>8; o[(long)SH*(SW-1-(180-S/2+k))+240-S/2+y]=0xff000000|v<<16|v<<8|v; } fbctl(SEND,0); nap(9); } booting=0; return x; }
-void boot_begin(void){ if(!ready||booting) return; booting=1; bquit=0; if(spawn(ring,0)) booting=0; }
+/* A single submission before device discovery. No startup worker or timer. */
+void boot_begin(void){
+    if(!ready||booting) return;
+    int i=0;
+    if(fbctl(GRAB,&i)<0||i<0||i>1) return;
+    boot_logo(buf(i),1);
+    booting=fbctl(SEND,0)>=0;
+}
 int booting_(void){ return booting; }

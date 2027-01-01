@@ -65,6 +65,9 @@ cp -a "$repo"/home/ui/*.{c,h,lst} "$repo"/home/ui/stb ui/
 sed 's@^cd /home/claude/ui$@cd "$(dirname "$0")" || exit 1@' "$repo/home/ui/mk.sh" >ui/mk.sh
 UX= bash ui/mk.sh
 install -m 755 ui/ap80 root/usr/bin/ap80
+mmcc -static -Os -Wall -Wextra -Werror -idirafter "$MIPS_UAPI" "$here/ap80-logo.c" -o ap80-logo
+mipsel-linux-gnu-strip ap80-logo
+install -m 755 ap80-logo root/usr/bin/ap80-logo
 mmcc -static -Os -Wall -Wextra -Werror -Wl,--gc-sections "$here/ap80-watch.c" -o ap80-watch
 mipsel-linux-gnu-strip ap80-watch
 install -m 755 ap80-watch root/usr/bin/ap80-watch
