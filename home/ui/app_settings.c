@@ -4,7 +4,7 @@
 #include "shell.h"
 #include "apps.h"
 #include "song.h"
-enum{ S_ROOT,S_CONN,S_BT,S_SOUND,S_DISP,S_KEYS,S_BATT,S_TIME,S_CLOCK,S_LANG,S_STOR,S_SYS,S_ABOUT,S_PLAY };
+enum{ S_ROOT,S_BT,S_SOUND,S_DISP,S_KEYS,S_BATT,S_TIME,S_CLOCK,S_LANG,S_STOR,S_SYS,S_ABOUT,S_PLAY };
 static const struct pclass set_page; static struct page*go(int s){ return nav_open(&set_page,s,NAV_PUSH); }
 void settings_open(void){ nav_open(&set_page,S_ROOT,NAV_ZOOM); } void settings_play(void){ go(S_PLAY); } void settings_bt(void){ go(S_BT); }
 const char*const lang_z[2]={"简体中文","English"};
@@ -94,35 +94,29 @@ static void draw_power(void){
 static void pf_cb(int id,struct dlg*d){ dlg_close(); if(id==1) perf_set(1); }
 /* two fields in the very colours of the two looks */
 /* ---- pages ---- */
-static const struct{ int id; const char*z,*e; } root[]={
-    {S_CONN,"连接","Connections"},{S_SOUND,"声音","Sound"},
-    {S_DISP,"显示","Display"},{S_KEYS,"按键","Keys"},
-    {S_BATT,"电源管理","Power"},{S_TIME,"时间与语言","Time and language"},
-    {S_STOR,"存储","Storage"},{S_ABOUT,"关于","About"}
-};
-static const char*title(int s){ switch(s){ case S_SYS: return T("系统设置","System"); case S_BT: return T("蓝牙","Bluetooth"); case S_CLOCK: return T("日期与时间","Date and time"); case S_LANG: return T("语言","Language"); case S_PLAY: return T("播放设置","Playback"); case S_ROOT: return T("系统设置","Settings"); } for(int i=0;i<COUNT(root);i++) if(root[i].id==s) return T(root[i].z,root[i].e); return ""; }
+static const char*title(int s){
+    static const char*const names[][2]={
+        [S_ROOT]={"设置","Settings"}, [S_BT]={"蓝牙","Bluetooth"},
+        [S_SOUND]={"音频","Audio"}, [S_PLAY]={"播放","Playback"},
+        [S_DISP]={"显示","Display"}, [S_BATT]={"电源","Power"},
+        [S_SYS]={"系统","System"}, [S_KEYS]={"按键","Keys"},
+        [S_TIME]={"时间与语言","Time and language"}, [S_CLOCK]={"日期与时间","Date and time"},
+        [S_LANG]={"语言","Language"}, [S_STOR]={"存储","Storage"}, [S_ABOUT]={"关于","About"}
+    };
+    return T(names[s][0],names[s][1]);
+}
 #define SW_(id,z,e) row(300+(id),T(z,e),0,0,R_SW|(gset(id)?R_ON:0))
-static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); if(p->a==S_ROOT){
-    static const int sections[]={S_BT,S_SOUND,S_PLAY,S_DISP,S_BATT,S_SYS,S_ABOUT};
-
-    static const char*z[]={"蓝牙","音频设置","播放设置","显示与亮度","电源管理","系统设置","关于本机"};
-    static const char*en[]={"Bluetooth","Audio","Playback","Display","Power","System","About"};
-    for(int i=0;i<COUNT(sections);i++){
-      int y=(NAV_Y+STATUS_H-COUNT(sections)*ROW_H)/2+i*ROW_H,id=sections[i];
-      ui_press(id,10,y,340,ROW_H,0);
-      if(i) r_rect(SETTING_X,y,360-2*SETTING_X,1,th->line);
-      r_text(SETTING_X,y+27+fs()*3/8,fs(),WHITE,T(z[i],en[i]),230);
-      if(!i) r_rtext(332,y+33,16,bt_get()?th->accent:th->dim,bt_get()?T("开启","On"):T("关闭","Off"),70);
-      hit(id,0,y,360,ROW_H,0);
-    }
-    return;
-  }
+static void draw(struct page*p){ r_rect(0,0,360,480,th->bg);
   list_begin(p,NAV_Y); ls.dividers=1; char b[64]; static const char*const um[4][2]={{"USB DAC","USB DAC"},{"U 盘","Mass storage"},{"",""},{"串口调试","Serial console"}};
     switch(p->a){
-    case S_CONN: row(S_BT,T("蓝牙","Bluetooth"),0,con_bt()||bt_out()?T("已连接","Connected"):bt_get()?T("开启","On"):T("关闭","Off"),0); row(601,T("USB 模式","USB mode"),0,T(um[usb_mode()][0],um[usb_mode()][1]),0); break;
+    case S_ROOT:{
+        static const int sections[]={S_SOUND,S_PLAY,S_DISP,S_BATT,S_SYS};
+        for(int i=0;i<COUNT(sections);i++) row(sections[i],title(sections[i]),0,0,0);
+        break;
+    }
     case S_BT: draw_bt(); break;
-    case S_SOUND: snprintf(b,64,"%d",vol_get()); row_slider(620,T("音量","Volume"),vol_get()/(float)vol_max(),b); snprintf(b,64,"%d",gset(16)); row(602,T("最大音量限制","Volume limit"),0,b,0); row(630,T("均衡器","Equaliser"),0,gset(57)?T("开","On"):T("关","Off"),0); row(321,T("增益","Gain"),0,gset(21)?T("高","High"):T("低","Low"),gset(21)?R_ON:0); { int v=gset(20); if(v) snprintf(b,64,"%c%d",v<0?'L':'R',v<0?-v:v); else strcpy(b,"0"); } row(603,T("声道平衡","Balance"),0,b,0); row(604,T("数字滤波器","Digital filter"),0,bt_out()?T("仅本机","Local only"):op_val(&op_filt),0); row(621,T("线路输出","Line out"),0,0,R_SW|(lineout()?R_ON:0)); break;
-    case S_DISP: snprintf(b,64,"%d%%",gset(13)); row_slider(622,T("亮度","Brightness"),gset(13)/100.f,b); row(605,T("自动熄屏","Screen timeout"),0,al_name(al_get()),0); row(606,T("字体大小","Text size"),0,op_val(&op_font),0); break;
+    case S_SOUND: snprintf(b,64,"%d",gset(16)); row(602,T("最大音量限制","Volume limit"),0,b,0); row(630,T("均衡器","Equaliser"),0,gset(57)?T("开","On"):T("关","Off"),0); row(321,T("增益","Gain"),0,gset(21)?T("高","High"):T("低","Low"),gset(21)?R_ON:0); { int v=gset(20); if(v) snprintf(b,64,"%c%d",v<0?'L':'R',v<0?-v:v); else strcpy(b,"0"); } row(603,T("声道平衡","Balance"),0,b,0); row(604,T("数字滤波器","Digital filter"),0,bt_out()?T("仅本机","Local only"):op_val(&op_filt),0); row(621,T("线路输出","Line out"),0,0,R_SW|(lineout()?R_ON:0)); break;
+    case S_DISP: row(605,T("自动熄屏","Screen timeout"),0,al_name(al_get()),0); row(606,T("字体大小","Text size"),0,op_val(&op_font),0); break;
 
     case S_KEYS: SW_(91,"锁定音量旋钮","Lock the volume knob"); SW_(6,"息屏时按键可用","Keys work with the screen off"); SW_(39,"线控","Headphone remote"); break;
     case S_BATT: draw_power(); break;
@@ -134,11 +128,12 @@ static void draw(struct page*p){ r_rect(0,0,360,480,th->bg); if(p->a==S_ROOT){
       row(601,T("USB 模式","USB mode"),0,T(um[usb_mode()][0],um[usb_mode()][1]),0);
       row(S_KEYS,title(S_KEYS),0,0,0);
       row(S_TIME,title(S_TIME),0,0,0);
-      row(S_STOR,title(S_STOR),0,0,0); row(608,T("系统升级","System update"),0,0,0); row(609,T("恢复出厂设置","Factory reset"),0,0,R_RED); break;
+      row(S_STOR,title(S_STOR),0,0,0); row(608,T("系统升级","System update"),0,0,0); row(609,T("恢复出厂设置","Factory reset"),0,0,R_RED);
+      row(S_ABOUT,title(S_ABOUT),0,0,0); break;
     case S_ABOUT:{ char l[40],v[120]; for(int i=0;about_row(i,l,v);i++) row(0,l,0,v,0); break; }
     case S_PLAY: row(632,T("播放模式","Play mode"),0,op_val(&op_mode),0); row(633,T("断点续播","Resume"),0,op_val(&op_break),0); SW_(50,"淡入淡出","Fade in and out"); SW_(34,"跨文件夹播放","Play through folders"); SW_(59,"跨专辑播放","Play through albums"); row(635,T("播放增益","ReplayGain"),0,op_val(&op_rg),0); break; }
     list_end(p); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(SETTING_X,title(p->a),0); }
-static int event(struct page*p,struct ev*e){ int id=e->id; if(id>=200&&id<205) return w_ev(e); if((e->t==EV_DRAG||e->t==EV_UP)&&(id==620||id==622)){ float v=slide_v(e,SLIDER_X,SLIDER_W); if(id==620) vol_set((int)(v*vol_max()+.5f)); else sset(13,MAX((int)(v*100+.5f),1)); return 1; } if(e->t!=EV_TAP) return 1;
+static int event(struct page*p,struct ev*e){ int id=e->id; if(id>=200&&id<205) return w_ev(e); if(e->t!=EV_TAP) return 1;
     if(id==ID_HEAD){ nav_back(); return 1; } if(id>=1000){ dv_tap(id-1000); return 1; }
     if(id>0&&id<=S_PLAY&&id<100){ if(id==S_CLOCK){ int v[5]; memset(&W,0,sizeof W); w_now(v); for(int k=0;k<5;k++) W.p[k]=v[k]; } if(id==S_STOR) stor_ask(); go(id); return 1; }
     if(id>=100&&id<112){ sset(5,id-100); return 1; } if(id>=300&&id<400){ int k=id-300; sset(k,!gset(k)); return 1; }

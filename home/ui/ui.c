@@ -180,16 +180,6 @@ void ui_tile(int ic,int x,int y,int sz,u32 t){ r_icon(ic,x+3,y+3,sz-6,th->text);
 int row(int id,const char*t,const char*sub,const char*val,int fl){ int h=sub?64:ROW_H,F=fs(),y=row_box(fl&R_OFF?0:id,h,fl); if(y<0) return -1; int x=28,m=y+h/2,x1=332; u32 ct=fl&R_OFF?th->faint:fl&R_RED?th->danger:th->text; if((fl&R_CHECK)&&(fl&R_ON)) ct=th->accent;
     if(fl&R_SW){ ui_switch(x1-48,m-14,fl&R_ON?1:0,id); x1-=58; }
     int tw_=tw(t,F); if(val&&*val){ int v=MIN(tw(val,16),MAX(x1-x-tw_-14,90)); r_rtext(x1,m+6,16,fl&R_ON?th->accent:th->dim,val,v); x1-=v+12; } r_text(x,sub?m-3:m+F*3/8,F,ct,t,x1-x); if(sub) r_text(x,m+19,14,th->dim,sub,x1-x); return y; }
-int row_slider(int id,const char*label,float v,const char*val){
-    int y=row_box(0,ROW_H,0);
-    if(y<0) return -1;
-    int z=fs();
-    while(z>12&&tw(label,z)>SLIDER_X-SETTING_X-8) z--;
-    r_text(SETTING_X,y+27+z*3/8,z,th->text,label,SLIDER_X-SETTING_X-8);
-    r_rtext(332,y+33,16,th->dim,val,44);
-    ui_slider(id,SLIDER_X,y+27,SLIDER_W,v,8);
-    return y;
-}
 void ui_slider(int id,int x,int y,int w,float v,int t){ v=CLAMP(v,0,1); int on=hot(id)||(tc.down&&tc.mode==M_DRAG&&same(&tc.z,id)&&!mute),h=on?t+4:t,k=(int)(v*w+.5f); r_rrect(x,y-h/2,w,h,h/2,ALLC,th->btn2); if(k>0){ r_rrect(x,y-h/2,MAX(k,h),h,h/2,ALLC,th->accent); } int r=on?12:10,cx=CLAMP(x+k,x+r,x+w-r); r_rrect(cx-r-1,y-r,2*r+2,2*r+2,r+1,ALLC,0x30000000); r_rrect(cx-r,y-r,2*r,2*r,r,ALLC,WHITE); hit(id,x-14,y-24,w+28,48,H_DRAG); }
 float slide_v(const struct ev*e,int x,int w){ return CLAMP((e->x-x)/(float)w,0,1); }
 void ui_switch(int x,int y,int on,int key){ r_rtext(x+48,y+20,16,on?th->accent:th->dim,on?T("开启","On"):T("关闭","Off"),48); }

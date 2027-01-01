@@ -32,6 +32,13 @@ void ui_dialogs(void){ u32 elapsed=ui_now-fade_start;
     if(!open_) v=1-v;
     if(elapsed<100) ui_dirty();
     int F=fs(); hit_owner(event,0);
+    if(cur.draw_panel){
+        hit(-1,0,0,360,480,0);
+        r_push(0,0,(int)(255*v));
+        cur.draw_panel();
+        r_pop();
+        return;
+    }
     if(cur.menu){ int w=150; for(int i=0;i<cur.n;i++){ int q=tw(cur.it[i].s,F)+(cur.it[i].on?64:40); if(q>w) w=q; } if(w>300) w=300; int h=12+cur.n*48,x=CLAMP(cur.mx,10,350-w),y=cur.my; r_rect(0,0,360,480,A(0,dim_(70*v))); hit(-1,0,0,360,480,0); r_push(0,0,(int)(255*v)); r_rrect(x-1,y-1,w+2,h+2,21,ALLC,0x30000000); r_rrect(x,y,w,h,20,ALLC,th->veil); hit(0,x,y,w,h,H_QUIET);
         for(int i=0;i<cur.n;i++){ struct ditem*t=cur.it+i; int Y=y+6+i*48; ui_press(IT+i,x+6,Y+2,w-12,44,14); r_text(x+18,Y+24+F*3/8,F,t->on?th->accent:th->text,t->s,w-54); if(t->on) r_icon(IC_CHECK,x+w-36,Y+13,22,th->accent); hit(IT+i,x,Y,w,48,0); } r_pop(); return; }
     int y=22,th_=0,bl=0,hi=0,big=0; if(*cur.title) th_=r_wrap(0,0,260,F+2,F+10,0,cur.title,3,0); int hd=th_*(F+10); if(cur.body){ bl=r_wrap(0,0,262,16,23,0,cur.body,30,0); } for(int i=0;i<cur.n;i++){ hi+=height(cur.it+i); big|=rows(cur.it+i); } int by=bl*23+(bl?8:0),ft=cur.nb?66:12; int kb=ime_height(),room=(kb?478-kb-26:452)-y-hd-ft,in=by+hi+(cur.n&&th_?6:0),view=MIN(in,room); int H=y+hd+view+ft; int top=26+((kb?480-kb-4:480)-26-H)/2; (void)bodyh;

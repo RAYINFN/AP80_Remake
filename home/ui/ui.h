@@ -38,7 +38,7 @@ struct page{ const struct pclass*c; struct page*below; int a,b; void*d; struct s
 struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),nav_home(void); struct page*nav_top(void); struct page*nav_find(const struct pclass*c); int nav_moving(void); void nav_replace(const struct pclass*c,int a); void nav_drop(struct page*p);
 struct page*nav_has(const struct pclass*c);      /* only among the pages of the program in front */
 /* ---- controls ---- */
-enum{ SETTING_X=28, MEDIA_X=24, SLIDER_X=118, SLIDER_W=168 };
+enum{ SETTING_X=28, MEDIA_X=24 };
 enum{ STATUS_H=26, ROW_H=54, TOP=STATUS_H+ROW_H, HEAD_MID=STATUS_H+ROW_H/2 };
 #define ID_HEAD 0x7f00                            /* round button; head choices: +1... */
 void head(int x,const char*title,const char*sub); int head_bar(int n,const char*const*s,int on,int menu);
@@ -49,7 +49,6 @@ enum{ R_SW=2,R_ON=4,R_CHECK=8,R_OFF=16,R_TALL=32,R_RED=64,R_PLAIN=128 };
 void list_begin(struct page*p,int y1); void list_end(struct page*p); void list_gap(int h); void list_head(const char*s); void list_card(void),list_card_end(void);
 int  row(int id,const char*title,const char*sub,const char*val,int flags);     /* gives the y of the row, -1 when out of sight */
 int  row_box(int id,int h,int flags);             /* an empty row of height h */
-int  row_slider(int id,const char*label,float v,const char*val);
 void ui_switch(int x,int y,int on,int key); void ui_check(int x,int y,int on); void ui_slider(int id,int x,int y,int w,float v,int thick); float slide_v(const struct ev*e,int x,int w);
 void ui_button(int id,int x,int y,int w,int h,const char*s,int kind);     /* 0 plain, 1 blue, 2 red */
 void ui_tile(int icon,int x,int y,int sz,u32 tint);                         /* sign on a coloured ground */
@@ -58,7 +57,7 @@ void ui_spin(int x,int y,int r,u32 c); void ui_empty(const char*s); void ui_pres
 /* ---- dialogs and notices (dialog.c) ---- */
 enum{ D_TEXT=1,D_CHECK,D_SLIDE,D_OPT,D_ROW,D_PROG,D_INFO,D_EDIT,D_SPIN,D_BIG,D_SEG,D_COL };
 struct ditem{ u8 k,on,red,dis; short id; float v; char s[100],r[48]; };
-struct dlg{ char title[200],*body; struct ditem it[24]; int n; struct{ short id; u8 kind; char s[32]; } b[3]; int nb; void(*fn)(int id,struct dlg*d); void(*chg)(int i,int end,struct dlg*d); void*u; int lock,menu,mx,my,tag; float cur; };
+struct dlg{ void (*draw_panel)(void); char title[200],*body; struct ditem it[24]; int n; struct{ short id; u8 kind; char s[32]; } b[3]; int nb; void(*fn)(int id,struct dlg*d); void(*chg)(int i,int end,struct dlg*d); void*u; int lock,menu,mx,my,tag; float cur; };
 struct dlg*dlg_new(const char*title,const char*body); struct ditem*dlg_add(int k,int id,const char*s); void dlg_btn(int id,int kind,const char*s); void dlg_show(void(*fn)(int,struct dlg*)); void dlg_close(void); struct dlg*dlg_cur(void); int dlg_on(void);
 void dlg_edit(const char*hint,const char*t,int cur,int max); int dlg_text(char*o,int z);
 void toast(const char*s);
