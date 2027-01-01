@@ -178,11 +178,11 @@ def exercise(request, run, vm, work):
     assert adjusted.crop((150, 180, 340, 240)) != quick.crop((150, 180, 340, 240))
     assert adjusted.crop((150, 240, 340, 300)) != quick.crop((150, 240, 340, 300))
     for x, y in ((176, 210), (235, 270)):
-        # White centre, dark corners, diameter 16 px.
+        # White centre, dark corners, diameter 18 px.
         assert adjusted.getpixel((x, y)) == (255, 255, 255)
-        assert adjusted.getpixel((x, y-8))[0] > 200
-        assert adjusted.getpixel((x, y-9))[0] < 50
-        assert adjusted.getpixel((x-7, y-7))[0] < 50
+        assert adjusted.getpixel((x, y-9))[0] > 200
+        assert adjusted.getpixel((x, y-10))[0] < 50
+        assert adjusted.getpixel((x-8, y-8))[0] < 50
     tap(180, 330)
     bluetooth = shot("bluetooth", 4)
     assert bluetooth.crop((20, 80, 340, 420)) != adjusted.crop((20, 80, 340, 420))

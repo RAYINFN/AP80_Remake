@@ -41,7 +41,7 @@ static int quick_event(void*u,struct ev*e){
     return 1;
 }
 static void quick_slider(int id,int x,int y,int value,int limit){
-    const int radius=8, w=Q_TRACK_END-x;
+    const int radius=9, w=Q_TRACK_END-x;
     int fill=(CLAMP(value,0,limit)*w+limit/2)/limit;
     int cx=CLAMP(x+fill,x+radius,Q_TRACK_END-radius);
     r_rect(x,y-4,w,8,th->btn2);
