@@ -1,0 +1,18 @@
+--- a/arch/mips/kernel/setup.c
++++ b/arch/mips/kernel/setup.c
+@@ -739,12 +739,12 @@
+ 
+ void __init setup_arch(char **cmdline_p)
+ {
+-#ifdef CONFIG_EARLY_PRINTK
+-	setup_early_printk();
+-#endif
+ 
+ 	cpu_probe();
+ 	prom_init();
++#ifdef CONFIG_EARLY_PRINTK
++	setup_early_printk();
++#endif
+ 
+ 	cpu_report();
+ 	check_bugs_early();

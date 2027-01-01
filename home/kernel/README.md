@@ -1,0 +1,34 @@
+# AP80 内核调度实验
+
+此目录独立于 4.2.2 的固件打包流程。**不要把 Phoenix 或 Malta 内核写入 AP80。** 实机所需的 AP80 板级源码、原始配置及设备驱动尚未配齐。
+
+## 基线
+
+从初代 AP80 官方 2.3 包提取的 UIMAGE.BIN 是 gzip 格式 MIPS uImage。加载地址为 0x80010000，入口为 0x803D6BC0。镜像 SHA256 为 `8de542123f72d6d839427936f7a20882abf790f553ba27b245174d96da56ec93`。内核版本字符串为 Linux 3.10.14 PREEMPT，编译器为 Ingenic 2015.02 GCC 4.7.2。镜像可见 ingenic-ap80、ap80-es9218-i2s 及 CW2015 标识。
+
+实验使用[君正 X1000 Linux 3.10.14 参考树](https://github.com/hx1056211238/ingenic-linux-kernel3.10.14-x1000-v6.0-20170428/tree/4f1a99e1a644dbc2b8d5cfa47e844decc5b690f0)。该树的 X1000 板级目录有 Phoenix、Halley2 和 Pansy，缺少 AP80 板级目录和 ES9218 驱动。home/k 下的 Linux 6.8.12 是另一套模拟环境。移植至实机前还需核对 LCD/TE、触控、按键、供电、音频、蓝牙、闪存分区和唤醒线路，先验证无调度改动的板级基线与恢复流程。
+
+## CFS 补丁
+
+`ap80-cfs.patch` 用于单核 MIPS。CONFIG_AP80_CFS_WAKEUP 默认不编译。启用该选项后，内核仍以原策略启动。仅新内核提供 `/proc/sys/kernel/ap80_wakeup`，写 1 启用，写 0 恢复。
+
+当 nice ≤ −2 的普通用户任务唤醒，当前运行的是 nice ≥ +5 的用户任务，且二者直接位于同一 CFS 组时，将此次抢占判断的基础唤醒粒度减半，再执行原有的权重换算。参考树默认基础值 1 ms，实验值 0.5 ms。该数值不是实际延迟保证。判定使用 nice，其他满足条件的应用也会受影响。跨组比较、fork、候选任务选择、实时调度和系统频率保持不变。此改动可能增加抢占次数，目标是减少后台扫描对音频补充和前台交互的干扰。
+
+## 复现
+
+在 home 下执行，需 GNU make、GCC 14 mipsel-linux-gnu 交叉工具链、mmcc、Python 3、主机 C 编译器、patch、bc、curl、QEMU MIPS 和常用 GNU 工具。使用新的绝对路径，已有源码压缩包可用 ARCHIVE 指定绝对路径。
+
+```sh
+bash kernel/build.sh /tmp/ap80-kernel-run
+bash kernel/boot.sh /tmp/ap80-kernel-run/malta
+```
+
+1. 固定源码提交并校验归档 SHA256。测试脚本提取实际决策函数，隔离权重换算，在编译开启和关闭两种情况下分别验证 1,600 组 nice 组合及边界。
+2. 用 phoenix_linux_sfcnand_ubi_defconfig 编译 X1000 的整个调度子系统 kernel/sched/built-in.o 和 sysctl.o 并核对符号。为旧内核使用 GCC 5 兼容头配合 GCC 14，不能据此断言与厂商工具链完全等价。
+3. 在单独的 Malta 源码副本上禁用 MXU、改用通用板名、调整早期串口顺序。构建单核 64 MiB 模拟器内核和最小 initramfs。测试程序检查默认关闭、开启、非法值拒绝及恢复，并在两种状态下运行管道读写。测试完成后 PID 1 保持空闲，外部超时结束模拟器。
+
+## 工具链和模拟边界
+
+- 此处的 MIPS 汇编器默认启用 Loongson 3 的 LL/SC 修正，会在旧内核的 futex 异常表所指位置插入一条 sync 指令。X1000 和 Malta 24Kf 构建显式使用 `-Wa,-mno-fix-loongson3-llsc`。没有删除内核 futex 自检。
+- 3.10 的 MIPS bootmem 以 initrd 末尾和内核末尾中的较高者作为起始保留区终点。用 QEMU loader 把测试 initramfs 放在物理地址 8 MiB，避免 64 MiB 模拟机的页描述符分配失败。地址仅用于本目录的最小 Malta 测试内核。
+- 老源码配合 GCC 14 会产生属性、旧代码布尔运算和链接段权限等警告。这里只验证调度路径的构建和基本功能，不能以模拟器时延推断实机丢帧、音频断流或续航。
