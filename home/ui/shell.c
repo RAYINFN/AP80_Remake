@@ -17,7 +17,7 @@ static void status(u32 c){ char b[24]; clock_(b); r_cbtext(0,360,18,14,c,b); int
 static void usb_cb(int id,struct dlg*d){ dlg_close(); if(id) usb_mode_set(id-1); }
 void shell_usb(void){ dlg_new(T("USB 模式","USB mode"),0); static const char*const z[4]={"USB DAC（声卡）","U 盘（传输文件）",0,"串口调试"},*const e[4]={"USB DAC","Mass storage",0,"Serial console"}; int m=usb_mode(); for(int i=0;i<4;i++){ if(!z[i]) continue; struct ditem*t=dlg_add(D_ROW,i+1,zh?z[i]:e[i]); t->on=i==m; } dlg_show(usb_cb); }
 /* Lower-right panel, leaving the footer and the current page in place. */
-enum { Q_X=62, Q_W=286, Q_H=60, Q_Y=NAV_Y-8-4*Q_H,
+enum { Q_X=62, Q_W=286, Q_H=60, Q_Y=NAV_Y-8-4*Q_H, Q_TRACK_END=280,
        Q_VOL=1, Q_LIGHT, Q_BT, Q_MORE };
 static void quick_draw(void);
 static int quick_open(void){
@@ -30,7 +30,7 @@ static int quick_event(void*u,struct ev*e){
     if(e->id==Q_VOL||e->id==Q_LIGHT){
         if(e->t!=EV_DRAG&&e->t!=EV_UP) return 1;
         int x=track_x();
-        float v=slide_v(e,x,280-x);
+        float v=slide_v(e,x,Q_TRACK_END-x);
         if(e->id==Q_VOL) vol_set((int)(v*vol_max()+.5f));
         else sset(13,MAX(1,(int)(v*100+.5f)));
     }else if(e->t==EV_TAP&&(e->id==Q_BT||e->id==Q_MORE)){
@@ -39,6 +39,16 @@ static int quick_event(void*u,struct ev*e){
         else { nav_home(); settings_open(); }
     }
     return 1;
+}
+static void quick_slider(int id,int x,int y,int value,int limit){
+    const int radius=8, w=Q_TRACK_END-x;
+    int fill=(CLAMP(value,0,limit)*w+limit/2)/limit;
+    int cx=CLAMP(x+fill,x+radius,Q_TRACK_END-radius);
+    r_rect(x,y-4,w,8,th->btn2);
+    if(fill) r_rect(x,y-4,fill,8,th->accent);
+    /* Use the cached corner mask only for the thumb. Keep the full drag area. */
+    r_grad(cx-radius,y-radius,2*radius,2*radius,radius,ALLC,WHITE,WHITE);
+    hit(id,x-14,y-24,w+28,48,H_DRAG);
 }
 static void quick_draw(void){
     const char*labels[]={T("音量","Volume"),T("亮度","Brightness"),T("蓝牙","Bluetooth"),T("更多...","More...")};
@@ -55,7 +65,7 @@ static void quick_draw(void){
             int n=id==Q_VOL?vol_get():gset(13);
             char b[12];
             snprintf(b,sizeof b,"%d",n);
-            ui_slider(id,x,m,280-x,n/(float)(id==Q_VOL?vol_max():100),8);
+            quick_slider(id,x,m,n,id==Q_VOL?vol_max():100);
             r_rtext(334,m+7,20,WHITE,b,48);
         }else{
             ui_press(id,Q_X+1,y+1,Q_W-2,Q_H-2,0);

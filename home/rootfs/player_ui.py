@@ -42,8 +42,10 @@ def exercise(request, run, vm, work):
     grid = shot("library")
     assert grid.getpixel((20, 100)) == (0, 0, 0)
     assert grid.getpixel((180, 100)) == (85, 85, 85)
-    for y in (168, 254, 340):
+    for y in (158, 234, 310, 386):
         assert grid.getpixel((24, y)) == (85, 85, 85)
+    strip = (0, 387, 360, 428)
+    assert not grid.crop(strip).getbbox()
     tap(135, 454)
     empty = shot("no-media", 2)
     art_area = (76, 42, 284, 250)
@@ -90,10 +92,10 @@ def exercise(request, run, vm, work):
         time.sleep(.5)
 
     tap(245, 121)
-    shot("albums")
+    assert not shot("albums").crop(strip).getbbox()
     tap(45, 454)
     tap(95, 121)
-    shot("all")
+    assert not shot("all").crop(strip).getbbox()
     tap(225, 454)
     tap(100, 55)
     tap(72, 398)
@@ -122,6 +124,19 @@ def exercise(request, run, vm, work):
     assert shot("previous", 2).crop(art_area) == playing.crop(art_area)
     tap(225, 454)
     mini = shot("mini")
+    library_area = (0, 26, 360, 387)
+    assert mini.crop(library_area) == grid.crop(library_area)
+    assert mini.crop((16, 388, 344, 415)).getbbox()
+    assert mini.getpixel((320, 418))[0] > 0
+    for name in ("paused", "resumed"):
+        request("k 164 1")
+        request("k 164 0")
+        time.sleep(.8)
+        if name == "paused":
+            tap(180, 404)  # The empty strip must not open the player.
+        state = shot(name)
+        assert state.crop(library_area) == grid.crop(library_area)
+        assert bool(state.crop(strip).getbbox()) == (name == "resumed")
     request("k 115 1")
     request("k 115 0")
     time.sleep(.15)
@@ -144,11 +159,22 @@ def exercise(request, run, vm, work):
     tap(30, 160)
     assert shot("dismissed").crop((0, 80, 360, 350)) == mini.crop((0, 80, 360, 350))
     tap(315, 454)
-    tap(176, 210)
-    tap(235, 270)
+    # Start outside the small thumb but inside the original 48 px touch area.
+    for y, xs in ((210, (190, 185, 176)), (270, (215, 225, 235))):
+        for x in xs:
+            request(f"d {x} {y+16}")
+            time.sleep(.08)
+        request("u")
+        time.sleep(.35)
     adjusted = shot("adjusted", 4)
     assert adjusted.crop((150, 180, 340, 240)) != quick.crop((150, 180, 340, 240))
     assert adjusted.crop((150, 240, 340, 300)) != quick.crop((150, 240, 340, 300))
+    for x, y in ((176, 210), (235, 270)):
+        # White centre, dark corners, diameter 16 px.
+        assert adjusted.getpixel((x, y)) == (255, 255, 255)
+        assert adjusted.getpixel((x, y-8))[0] > 200
+        assert adjusted.getpixel((x, y-9))[0] < 50
+        assert adjusted.getpixel((x-7, y-7))[0] < 50
     tap(180, 330)
     bluetooth = shot("bluetooth", 4)
     assert bluetooth.crop((20, 80, 340, 420)) != adjusted.crop((20, 80, 340, 420))

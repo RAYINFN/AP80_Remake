@@ -35,23 +35,23 @@ static void bars(int x,int y,u32 c){ for(int k=0;k<3;k++){ int h=N.play?5+(int)(
 static void d_row(struct list_*b,int i,int y,int slow){ int song=songs_(b); if(i) r_rect(76,y,256,1,th->line); int id=ID_ROW+i; ui_press(id,15,y+2,330,ROW_H-4,15); hit(id,12,y,336,ROW_H,H_LONG); char nb[200]; const char*t,*a=""; struct sref s={-1,"",0,0}; int cnt=0; const char*cp=0; u32 ck=0; if(song){ if(!list_song(b,i,&s)) return; t=sref_t(&s,nb,200); a=sref_a(&s); cp=s.path; const struct librec*r=lib_rec(s.r); ck=r&&*lib_s(r->album)?dhash(lib_s(r->album)):dhash(s.path); } else { t=list_group(b,i,&cnt); if(b->v==V_ALBUM&&*t&&list_first(b,i,&s)){ cp=s.path; ck=dhash(t); } }
     int F=fs()-1,kind=b->v; const struct image*im=cp?thumb(cp,ck,slow):0; if(kind==V_ARTIST){ r_rrect(24,y+5,TZ,TZ,TZ/2,ALLC,th->btn); r_icon(IC_PERSON,34,y+15,24,th->dim); } else if(im) r_image(im,24,y+5,TZ,TZ,10,255,0); else r_icon(kind==V_GENRE?IC_TAG:kind==V_M3U?IC_LIST:IC_NO_ART,32,y+13,28,WHITE);
     int on=song&&song_is(s.path,s.a); u32 c=on?th->accent:th->text; if(!*t) t=T("未知","Unknown"); if(!song){ char n[12]=""; if(cnt>0){ snprintf(n,12,"%d",cnt); r_rtext(312,y+32,14,th->dim,n,50); } r_text(80,y+27+F*3/8,F,c,t,cnt>0?190:232); r_icon(IC_CHEV,317,y+17,20,th->faint); return; } int w=on?196:216; if(*a){ r_text(80,y+24,F,c,t,w); r_text(80,y+44,13,th->dim,a,w); } else r_text(80,y+27+F*3/8,F,c,t,w); if(on) bars(284,y+28,th->accent); if(b->v==V_ALL&&b->rx){ r_icon(IC_CHEV,310,y+17,20,th->dim); return; } id=ID_ARR+i; if(hot(id)) r_rrect(302,y+8,38,38,19,ALLC,th->press); r_icon(IC_MORE,309,y+15,24,th->dim); hit(id,298,y,50,ROW_H,0); }
-static void mini(void); static void d_list(struct page*p,struct list_*b,int songs){ if(b->gen!=lib_gen) list_make(b,b->v,0); int n=b->n,hd=(songs&&n)||b->v==V_M3U?ROW_H:0,foot=12; struct scroll*s=&p->s; scroll_begin(s,TOP,N.has&&!N.bt?MINI_Y:NAV_Y); int slow=s->v<900&&s->v>-900; int at=(int)s->y; if(at<0) at=0;
+static void d_list(struct page*p,struct list_*b,int songs){ if(b->gen!=lib_gen) list_make(b,b->v,0); int n=b->n,hd=(songs&&n)||b->v==V_M3U?ROW_H:0,foot=12; struct scroll*s=&p->s; scroll_begin(s,TOP,MINI_Y); int slow=s->v<900&&s->v>-900; int at=(int)s->y; if(at<0) at=0;
     if(at<hd+4){ if(songs&&n){ char t[60]; hit(I_ALL,12,0,168,54,0); r_rect(180,10,1,32,th->line); snprintf(t,60,T("播放 · %d 首","Play · %d"),n); int w=tw(t,16)+26,x=93-w/2; r_icon(IC_PLAY,x,14,22,th->accent); r_text(x+26,32,16,hot(I_ALL)?th->accent:th->text,t,130); hit(I_SHUF,180,0,168,54,0); w=tw(T("随机播放","Shuffle"),16)+26; x=267-w/2; r_icon(IC_SHUFFLE,x,14,22,th->accent); r_text(x+26,32,16,hot(I_SHUF)?th->accent:th->text,T("随机播放","Shuffle"),120); } else if(b->v==V_M3U){ hit(I_NEW,12,0,336,54,0); int w=tw(T("新建歌单","New playlist"),16)+26,x=180-w/2; r_icon(IC_PLUS,x,14,22,th->accent); r_text(x+26,32,16,hot(I_NEW)?th->accent:th->text,T("新建歌单","New playlist"),200); } }
     if(n){ int f=MAX((at-hd)/ROW_H,0),y=hd+f*ROW_H; r_push(0,y,255); int end=(n-f)*ROW_H,top=f?-40:0; int h=MIN(end,560)-top+(end>560?40:0); r_rrect(12,top,336,h,18,ALLC,th->card); for(int i=f;i<n&&(i-f)*ROW_H<at-y+390;i++){ int Y=(i-f)*ROW_H; d_row(b,i,Y,slow); } r_pop(); }
     scroll_end(s,hd+n*ROW_H+foot); if(!n) ui_empty(b->v==V_M3U?T("还没有歌单","No playlists yet"):scan_run()?T("正在扫描…","Searching…"):T("无歌曲","No songs")); thumbs_pass(); }
 /* the bar with the present song at the lower edge */
 
-static void mini(void){
-    if(!N.has||N.bt) return;
-    N.watch=1;
+static void mini(int show_track){
     r_rect(12,MINI_Y,336,1,th->line);
+    if(!show_track||!N.has||N.bt) return;
+    N.watch=1;
     r_ctext(16,328,MINI_Y+23,17,hot(I_MINI)?th->accent:th->text,N.t);
     r_rect(16,MINI_Y+32,328,2,th->btn2);
     if(N.dur>0){
         int width=(int)(328.f*CLAMP(N.pos,0,N.dur)/N.dur);
         if(width) r_rect(16,MINI_Y+32,width,2,th->accent);
     }
-    hit(I_MINI,0,MINI_Y,360,42,0);
+    hit(I_MINI,0,MINI_Y,360,NAV_Y-MINI_Y,0);
 }
 static struct list_*L_(struct page*p){ return p->d; }
 static void lib_open(struct page*p){ p->d=lib_new(p->a,0); if(!p->d) p->a=0; } static void lib_close(struct page*p){ lib_del(p->d); if(p->c==&lib_page){ thumbs_free(); } }
@@ -92,15 +92,15 @@ static int mini_event(void*u,struct ev*e){
 }
 void player_mini(void){
  hit_owner(mini_event,0);
- mini();
+ mini(1); /* File manager keeps its current track shortcut when paused. */
 }
-static void lib_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,b->v==V_ALL||b->v==V_FAV||b->v==V_HIS); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,vname(p->a),0); mini(); }
+static void lib_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,b->v==V_ALL||b->v==V_FAV||b->v==V_HIS); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,vname(p->a),0); mini(N.play); }
 static int lib_ev(struct page*p,struct ev*e){
     if(e->id==ID_HEAD){ if(e->t==EV_TAP) nav_back(); return 1; }
     return p->d?row_ev(p,p->d,e):0;
 }
 static const struct pclass lib_page={"music",PF_ROOT,lib_open,lib_close,lib_draw,lib_ev,0};
-static void sub_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,1); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,*b->name?b->name:T("未知","Unknown"),vname(b->v-V_SUB)); mini(); }
+static void sub_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,1); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,*b->name?b->name:T("未知","Unknown"),vname(b->v-V_SUB)); mini(N.play); }
 static const struct pclass sub_page={"songs",0,0,lib_close,sub_draw,lib_ev,0};
 /* Library landing page and incremental search share the same song model. */
 enum { FIND=100, CANCEL, CLEAR, LIB_ITEM=200 };
@@ -216,8 +216,7 @@ static void library_draw(struct page*p){
  if(p->d){ search_draw(p); return; }
  r_rect(0,0,360,480,th->bg);
  search_box(0);
- int end=N.has&&!N.bt?MINI_Y:NAV_Y;
- int h=(end-82)/4;
+ int h=(MINI_Y-82)/4;
  r_rect(180,87,1,4*h-10,th->line);
  for(int row=1;row<4;row++) r_rect(12,82+row*h,336,1,th->line);
  for(int i=0;i<COUNT(entries);i++){
@@ -229,7 +228,7 @@ static void library_draw(struct page*p){
    r_ctext(x+4,160,mid+24,MIN(fs(),20),label,T(entries[i].z,entries[i].en));
    if(enabled) hit(id,x,y,168,h,0);
  }
- mini();
+ mini(N.play);
 }
 static int library_ev(struct page*p,struct ev*e){
  if(p->d) return search_ev(p,e);
