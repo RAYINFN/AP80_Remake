@@ -15,5 +15,6 @@ sed -i '/^COBJS-y.*board.o/a COBJS-y += ashldi3.o lshrdi3.o' arch/mips/lib/Makef
 case ${DISPLAY_TEST:-off} in
     off) ;;
     te) sed -i '/^#define CONFIG_BOOTARGS /s/ ro"/ ro ap80_display=te"/' include/configs/ap80.h ;;
-    *) echo "Expected DISPLAY_TEST=off or te" >&2; exit 1 ;;
+    dma) sed -i '/^#define CONFIG_BOOTARGS /s/ ro"/ ro ap80_display=dma"/' include/configs/ap80.h ;;
+    *) echo "Expected DISPLAY_TEST=off, te or dma" >&2; exit 1 ;;
 esac

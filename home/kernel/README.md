@@ -111,3 +111,32 @@ python3 kernel/uboot/pair.py /tmp/ap80-board4 /tmp/ap80-monitor4-te
 python3 kernel/board/storage.py --log serial.txt
 python3 kernel/board/display-log.py serial.txt
 ```
+
+## 第五阶段 · TE 驱动的 SLCD 双缓冲测试
+
+**仅供 RAM 实验，不能刷入。** 本阶段新增的 dma 引导器会写 LCD 控制器。默认 off 引导器不启用显示测试，te 引导器只采样 PB19。三者共用同一内核。没有切换原厂播放器的显示路径，也没有注册可供 UI 使用的 /dev/fb0。
+
+- 依据 X1000/E 编程手册 4.4.12 和 SDK drivers/video/jz_fb_v13/jz_fb.c 的八字描述符，两个独立缓冲区各保存命令描述符、像素描述符、写显存命令及 360 × 480 个 32 位像素。每帧像素 691200 字节。MIPS 页分配器按阶分配，两块实际共占约 2 MiB。仅在显式启用 dma 时分配。
+- 需要前级已完成屏幕供电、复位、初始化及复用配置，且前级已停止提交帧并交出控制器。代码检查时钟、SLCD 模式、新描述符格式、单次 DMA、16 位并口及空闲标志，无法通过寄存器判断其他软件是否已交出控制器。未确认这些条件前不要上板运行。驱动不会强行接管正在传输的 DMA。
+- 预先绘制两个略有差异的渐变测试图。每次 PB19 上升沿确认上一帧的 EOF、FID0 和空闲状态，未完成则跳过，确认完成后切换另一块。目标是完成 60 帧，最多等待 180 个上升沿或 3 秒。没有额外刷新线程。测试结束后恢复 DA0，但不恢复原画面。若无法确认硬件已停止访问，保留两块内存直到复位。
+- 串口 elapsed_us 从第一次提交计至最后一次确认，确认发生在 TE 上升沿。display-log.py 仅在完整成功时输出确认帧率。它包含等待下一次 TE 的时间，不能换算成 DMA 总线峰值，也不能代表播放器 UI 实测帧率。
+- 遇到超时或帧编号不匹配时，应先核查串口的 MCTRL、FID0、CMD0、DMA 结果和 PB19 波形。不要跳过所有权检查。控制器对单次命令链的实际处理及帧号锁存仍需实机验证。
+
+在 home 下沿用第四阶段的内核构建步骤，使用空目录生成新的内核，再执行以下命令。示例中的 /tmp/ap80-board5 为新的内核构建目录。
+
+```sh
+python3 kernel/board/test-dma.py
+python3 kernel/board/test-logs.py
+DISPLAY_TEST=dma bash kernel/uboot/build.sh /tmp/ap80-monitor5-dma
+python3 kernel/uboot/pair.py /tmp/ap80-board5 /tmp/ap80-monitor5-dma
+```
+
+### NAND 离线识别
+
+storage.py 的 --id 接收已采集、去除 dummy 字节的十六进制 ID。--c0 仅适用于已开启片内 ECC 且执行过读页的状态寄存器。参照锁定版本 U-Boot 中的 gd_nand.c 和 winbond_nand.c，对 EF:AA:21、C8:D1 和 C8:B1 的部分状态进行分类。EF:AA 两字节只能筛选候选项。未确认的编码返回 unknown。示例为模拟输入，不代表 AP80 实机型号。
+
+```sh
+python3 kernel/board/storage.py --id ef:aa:21 --c0 0x10
+```
+
+工具不会向 NAND 发送命令，不处理坏块，也不会启用闪存写入。

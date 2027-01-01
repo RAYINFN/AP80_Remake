@@ -83,6 +83,7 @@ def verify(out):
     check(hashlib.sha256(raw[table:table+341*8]).hexdigest() ==
           "042e959290f97e3208026a85f866938a99892fa5d948e4e32571e8f6c0ab7ee0", "SSD2805")
     check("ap80_te_irq" in symbols, "PB19 IRQ")
+    check("ap80_dma_te" in symbols and "ap80_dma_test" in symbols, "SLCD DMA")
     for name in ['ap80_init', 'get_board_type', 'jz_uart2_device', 'ap80_keys_probe', 'ap80_key_irq', 'ap80_slcd_show',
                  'evdev_init', 'sysctl_ap80_wakeup']:
         check(name in symbols, name)

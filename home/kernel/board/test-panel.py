@@ -43,7 +43,7 @@ static s64 now;
 #define ktime_get() now
 #define ktime_to_ns(n) (n)
 '''
-code += source[source.index('#define TE_PIN'):source.index('static bool __initdata')]
+code += source[source.index('#define TE_PIN'):source.index('extern int __init ap80_dma_test')]
 code += source[source.index('static int __init panel_idle'):source.index('static int __init ap80_measure_te')]
 code += r'''
 int main(void) {

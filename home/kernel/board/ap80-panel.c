@@ -26,11 +26,13 @@ static const struct panel_op ap80_program[] __initconst = {
 #include "ssd2805.inc"
 };
 
-static bool __initdata measure, replay;
+extern int __init ap80_dma_test(void);
+static bool __initdata measure, replay, dma_test;
 static int __init select_display_test(char *mode)
 {
 	measure = !strcmp(mode, "te");
 	replay = !strcmp(mode, "warm");
+	dma_test = !strcmp(mode, "dma");
 	return 1;
 }
 __setup("ap80_display=", select_display_test);
@@ -139,6 +141,11 @@ static int __init ap80_panel_init(void)
 
 	pr_info("AP80 DDR CFG=%08x DMMAP0=%08x DMMAP1=%08x\n",
 		readl(ddr + 4), readl(ddr + 0x24), readl(ddr + 0x28));
+	if (dma_test) {
+		ret = ap80_dma_test();
+		pr_info("AP80 DMA test result %d\n", ret);
+		return ret;
+	}
 	if (replay) {
 		ret = panel_write((void __iomem *)CKSEG1ADDR(LCDC_IOBASE));
 		pr_info("AP80 SSD2805 warm init result %d\n", ret);

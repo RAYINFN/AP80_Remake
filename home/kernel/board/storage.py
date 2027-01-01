@@ -49,13 +49,47 @@ def inventory(stock):
                 linux_layout=linux, identical=embedded == linux)
 
 
+def identify(devices, jedec, status):
+    # Offline interpretation of already captured READ ID and C0 status bytes.
+    # See drivers/mtd/devices/nand_device/{gd,winbond}_nand.c in pinned U-Boot.
+    raw = bytes.fromhex(jedec.replace(':', ' '))
+    if len(raw) not in (2, 3):
+        raise ValueError('Expected two or three hexadecimal ID bytes')
+    prefix = raw[:2].hex(':')
+    candidate = next((d for d in devices if d['id'] == prefix), None)
+    result = dict(id=raw.hex(':'), candidate=candidate, ecc='unknown')
+    if status is None or candidate is None:
+        return result
+    if not 0 <= status <= 255:
+        raise ValueError('C0 must be a byte')
+    if status & 1:
+        result['ecc'] = 'busy'
+    elif result['id'] == 'ef:aa:21':
+        result['ecc'] = ['clean', 'corrected', 'uncorrectable', 'reserved'][status >> 4 & 3]
+    elif result['id'] == 'c8:d1':
+        result['ecc'] = ['clean', 'corrected (check F0)', 'uncorrectable', 'corrected'][status >> 4 & 3]
+    elif result['id'] == 'c8:b1':
+        code = status >> 4 & 7
+        result['ecc'] = {0: 'clean', 5: 'corrected', 6: 'corrected', 7: 'uncorrectable'}.get(code, 'unknown')
+    return result
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stock', type=Path, default=Path(__file__).resolve().parents[3] /
                         'firmware/official/2.3/update.upt')
     parser.add_argument('--log', type=Path)
+    parser.add_argument('--id', help='captured NAND ID bytes in hex, without dummy bytes')
+    parser.add_argument('--c0', type=lambda x: int(x, 0), help='captured status after page read with ECC enabled')
     args = parser.parse_args()
+    if args.c0 is not None and not args.id:
+        parser.error('--c0 requires --id')
     result = inventory(args.stock)
+    if args.id:
+        try:
+            result['capture'] = identify(result['bootloader_candidates'], args.id, args.c0)
+        except ValueError as error:
+            parser.error(str(error))
     if args.log:
         rows = re.findall(r'AP80 DDR CFG=([a-fA-F0-9]{8}) DMMAP0=([a-fA-F0-9]{8}) DMMAP1=([a-fA-F0-9]{8})',
                           args.log.read_text(errors='replace'))
