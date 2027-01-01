@@ -3,6 +3,11 @@
 #include "boot-logo.h"
 #include "loop.h"
 #include "panel.h"
+
+void scr_draw_logo(void){
+    static const struct image logo={logo_rgb,LOGO_W,LOGO_H,LOGO_W,0,IM_RGB};
+    r_image(&logo,LOGO_X,LOGO_Y,LOGO_W,LOGO_H,0,255,0);
+}
 static int fd=-1,ready,nbuf=2; static char*fbp; static u32 smem; static u32 var[40];
 static volatile u32*kst; static int front=-1; volatile int shutting; volatile int fb_flips; int scr_sim;
 #define GRAB 0x80044660u

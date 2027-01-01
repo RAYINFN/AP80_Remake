@@ -8,6 +8,10 @@ enum{ S_ROOT,S_BT,S_SOUND,S_DISP,S_KEYS,S_BATT,S_TIME,S_CLOCK,S_LANG,S_STOR,S_SY
 static const struct pclass set_page; static struct page*go(int s){ return nav_open(&set_page,s,NAV_PUSH); }
 void settings_open(void){ nav_open(&set_page,S_ROOT,NAV_ZOOM); } void settings_play(void){ go(S_PLAY); } void settings_bt(void){ go(S_BT); }
 const char*const lang_z[2]={"简体中文","English"};
+void language_rows(int base){
+    for(int i=0,c=gset(5);i<COUNT(lang_z);i++)
+        row(base+i,lang_z[i],0,0,R_CHECK|(i==c?R_ON:0));
+}
 
 /* ---- choices: a list in a dialog, the answer goes into a setting ---- */
 struct opt{ int id; const char*z,*e; int n; struct{ int v; const char*z,*e; } o[9]; };
@@ -122,7 +126,7 @@ static void draw(struct page*p){ r_rect(0,0,360,480,th->bg);
     case S_BATT: draw_power(); break;
     case S_TIME: row(S_LANG,T("语言","Language"),0,lang_z[gset(5)!=0],0); row(S_CLOCK,T("日期与时间","Date and time"),0,0,0); break;
     case S_CLOCK:{ w_step(); SW_(41,"24 小时制","24-hour clock"); int y=2020+CLAMP(rnd(W.p[0]),0,17),m=md(rnd(W.p[1]),12),d=md(rnd(W.p[2]),wn(2))+1; static const u8 s[12]={0,3,2,5,0,3,5,1,4,6,2,4}; int yy=y-(m<2),wd=(yy+yy/4-yy/100+yy/400+s[m]+d)%7; static const char*const wz[7]={"星期日","星期一","星期二","星期三","星期四","星期五","星期六"},*const we[7]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"}; w_card(3,4,T("时间","Time"),""); w_card(0,2,T("日期","Date"),zh?wz[wd]:we[wd]); break; }
-    case S_LANG: for(int i=0,c=gset(5);i<2;i++) row(100+i,lang_z[i],0,0,R_CHECK|(i==c?R_ON:0)); break;
+    case S_LANG: language_rows(100); break;
     case S_STOR: draw_stor(0); draw_stor(1); break;
     case S_SYS:
       row(601,T("USB 模式","USB mode"),0,T(um[usb_mode()][0],um[usb_mode()][1]),0);

@@ -30,15 +30,37 @@ def exercise(request, run, vm, work):
             assert im.getpixel((180, 454))[0] < 119
             return im
         assert im.getpixel((180, 428)) == (119, 119, 119)
+        if tab == 0:  # first-run guide, shared system chrome
+            assert im.getpixel((180, 25)) == (119, 119, 119)
+            return im
         for i in range(4):
             pixels = im.crop((90*i, 430, 90*i+90, 480)).getdata()
             gold = sum(r > 170 and r > b+35 for r, g, b in pixels)
             assert (gold > 20) == (tab == i+1), (name, i, gold)
         return im
 
-    tap(180, 430)
-    tap(120, 210)
-    tap(180, 430)
+    welcome = shot("welcome", 0)
+    assert welcome.crop((141, 182, 219, 298)).getbbox()
+    tap(180, 454)
+    language = shot("language", 0)
+    assert language.getpixel((180, 134)) == (85, 85, 85)
+    tap(45, 454)
+    assert shot("back-to-welcome", 0).crop((0, 26, 360, 480)) == welcome.crop((0, 26, 360, 480))
+    tap(180, 454)
+    tap(120, 161)
+    english = shot("navigation-en", 0)
+    tap(45, 454)
+    selected = shot("language-en", 0)
+    for im, active in ((language, 0), (selected, 1)):
+        for i in range(2):
+            pixels = im.crop((28, 81+i*54, 180, 134+i*54)).getdata()
+            assert any(r > 170 and r > b+35 for r, g, b in pixels) == (active == i)
+    tap(120, 107)
+    guide = shot("navigation", 0)
+    assert guide.crop((28, 26, 250, 80)) != english.crop((28, 26, 250, 80))
+    for y in (134, 188, 242):
+        assert guide.getpixel((180, y)) == (85, 85, 85)
+    tap(180, 454)
     grid = shot("library")
     assert grid.getpixel((20, 100)) == (0, 0, 0)
     assert grid.getpixel((180, 100)) == (85, 85, 85)

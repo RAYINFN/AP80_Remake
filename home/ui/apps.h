@@ -13,3 +13,4 @@ void first_pass(void);      /* the guide at the very first start */
 void player_shut(void),song_away(void),song_again(void);      /* no file of the card is open any more / it is there again */
 
 extern const char*const lang_z[2];
+void language_rows(int base);

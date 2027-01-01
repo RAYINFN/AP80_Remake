@@ -99,6 +99,11 @@ static int nav_event(void*u,struct ev*e){
  }
  return 1;
 }
+const int shell_icons[4]={IC_BACK,IC_NOW,IC_LIBRARY,IC_GEAR};
+void shell_footer_base(void){
+ r_rect(0,NAV_Y,360,480-NAV_Y,th->bg);
+ r_rect(8,NAV_Y,344,1,0xff777777);
+}
 static void footer(struct page*p){
  int active=3;
  for(struct page*q=p;q;q=q->below){
@@ -108,15 +113,13 @@ static void footer(struct page*p){
  }
  if(quick_open()) active=4;
  hit_owner(nav_event,0);
- r_rect(0,NAV_Y,360,480-NAV_Y,th->bg);
- r_rect(8,NAV_Y,344,1,0xff777777);
+ shell_footer_base();
  for(int i=1;i<=4;i++){
    int x=i*90-45,y=(NAV_Y+480)/2;
    int enabled=i!=2||can_open_player();
    u32 c=enabled?(i==active||hot(i)?th->accent:WHITE):0xff626262;
    hit(enabled?i:-1,x-45,NAV_Y,90,480-NAV_Y,0);
-   static const int icon[]={IC_BACK,IC_NOW,IC_LIBRARY,IC_GEAR};
-   r_icon(icon[i-1],x-14,y-14,28,c);
+   r_icon(shell_icons[i-1],x-14,y-14,28,c);
  }
 }
 /* ---- volume ---- */
@@ -183,8 +186,8 @@ void shell_tick(void){
 }
 void shell_draw(void){
  struct page*p=nav_top();
- if(p&&!(p->c->flags&(PF_GUIDE|PF_NOBAR))){
-   footer(p);
+ if(p&&!(p->c->flags&PF_NOBAR)){
+   if(!(p->c->flags&PF_GUIDE)) footer(p);
    r_rect(0,0,360,26,th->bg);
    r_rect(8,25,344,1,0xff777777);
  }
