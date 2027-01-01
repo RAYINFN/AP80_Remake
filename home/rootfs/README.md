@@ -1,8 +1,8 @@
-# AP80 独立根文件系统 4.2.0
+# AP80 独立根文件系统 4.2.1 测试版
 
-仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。系统和升级包的自定义版本均为 4.2.0，/etc/ap80_profile 为 phase9。
+仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。系统和升级包的自定义版本均为 4.2.1，/etc/ap80_profile 为 phase10。
 
-**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [Phase 8](../../firmware/experimental/rootfs-phase8/)，[旧版记录](history.md)保留了先前的测试条件。
+**未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [4.2.0](../../firmware/releases/V4.2.0/)，[旧版记录](history.md)保留了先前的测试条件。
 
 ## 组成和边界
 
@@ -30,6 +30,21 @@ bash home/rootfs/test-failed-mount.sh /tmp/ap80-build /tmp/ap80-fault
 AP80_BT_DEPS 指向包含 ff、fdk、src 的目录。使用独立安装的交叉工具链时，AP80_SYSROOT 指向其含 usr/mipsel-linux-gnu 的根目录。SEVENZIP 和 FAKEROOT 可指定主机程序。JOBS 控制 BusyBox 并发编译数。镜像 UUID 和打包时间会影响最终哈希。
 
 pack.sh 用 fakeroot 记录 0:0 属主，生成 UBIFS 后重新提取整个 UPT，检查内核、U-Boot、分区校验值、文件内容、权限、属主及链接。test-failed-mount.sh 在独立副本中将 /data 挂载点替换为普通文件，只生成模拟器故障镜像，禁止用于升级。
+
+## 4.2.1 熄屏充电测试
+
+仅凭 USB 数据连接无法判断墙充是否存在。现在通过 AXP 的 ACIN 和 VBUS 输入位判断外接电源。插电时允许关闭显示，阻止深度挂起和闲置自动关机。满电时即使充电电流为零也保留保护。电源状态读取失败时暂缓挂起。拔线后重新计算空闲时间。没有改动充电电流、电压、温度保护或内核。
+
+深度休眠时用 RTC 每 120 秒复查供电，原有自动关机到期更早时优先按到期时间唤醒。仅定时复查时保持黑屏。RTC 设置失败时退回熄屏待机，120 秒后允许重试。周期性唤醒和退回浅待机均可能增加耗电。RTC 写入成功不能证明板上唤醒线路正常。
+
+在 home 下运行以下模拟测试。测试替代了电源芯片和 RTC，不能验证充电电流。
+
+```sh
+mmcc -static -O2 -Wall -Wextra ui/t/standby.c -o /tmp/ap80-standby
+qemu-mipsel /tmp/ap80-standby
+```
+
+实机请在电池未充满、设备温度正常时使用同一墙充和线缆，停止播放并开启休眠。先接电再熄屏，观察 3 分钟。然后拔线并等待熄屏 30 秒，再接电并等 3 分钟。两轮均可用 USB 功率计观察输入，并在唤醒后核对电池页的充电状态、电流和电量变化。最后拔线测试按键唤醒和自动关机。
 
 ## 4.2.0 后台播放标记
 

@@ -270,10 +270,15 @@ void con_line(int bt,char*o){ *o=0; if(bt){ bt_line(o); return; } if(cn.usb!=C_D
 int usb_mode(void){ return umode(); } void usb_mode_set(int v){ static const u8 m[4]={C_DAC,C_DISK,C_DOCK,C_TTY}; if(v<0||v>3) return; if(gset(8)!=v) sset(8,v); else if(cn.usb!=m[v]) usb_sel(v); }      /* chosen again while it does not work: once more from the start */
 /* ---- battery, for the interface ---- */
 void batt(struct batt*b){ b->pc=B_.pc; b->st=B_.st; b->mv=B_.mv; b->ma=B_.ma; } static u32 bt_seen; int batt_rows(char v[5][64],const char*l[5]){ bt_seen=msnow()|1; return bat_rows(v,l); }
+volatile int sys_end;
+static int rtc_at(u32 sec);
+static u32 boot_s(void);
+#include "standby.h"
+
 /* Every 1.5 s the power chip is asked whether there is power and whether it charges: the symbol follows at once, also with a charger that tells nothing over USB. The same look
  * finds a cable that the player was not told of, and a computer that did not see the device */
-static void pwr_pass(u32 n){ static u32 t,again,kick; static int sig=-1,up,dn; if(again&&(int)(n-again)>=0){ again=0; bat_take(); ui_dirty(); } if((int)(n-t)<1500) return; t=n; int q[4]; if(!bat_reg(0,q)){ pw_usb=-1; return; }
-    int us=q[0]>>5&1,in=us|q[0]>>7,s=in|(q[1]>>5&2); if(s!=sig){ if(sig>=0){ bat_take(); again=(n+2500)|1; ui_dirty(); } if(sig>=0&&us&&!pw_usb) kick=(n+8000)|1; sig=s; } pw_usb=us;
+static void pwr_pass(u32 n){ static u32 t,again,kick; static int sig=-1,up,dn; if(again&&(int)(n-again)>=0){ again=0; bat_take(); ui_dirty(); } if((int)(n-t)<1500) return; t=n; int q[4]; if(!bat_reg(0,q)){ power_blocked=1; pw_usb=-1; return; }
+    int us=q[0]>>5&1,in=external_power(q[0]),s=in|(q[1]>>5&2); power_blocked=in; if(s!=sig){ if(sig>=0){ bat_take(); again=(n+2500)|1; ui_dirty(); } if(sig>=0&&us&&!pw_usb) kick=(n+8000)|1; sig=s; } pw_usb=us;
     if(booting_()||uw_run){ up=dn=0; return; } char b[24]; uread(UG "state",b,24); int conf=!strncmp(b,"CONFIGURED",10); up=conf&&!cn.plug?up+1:0; dn=!in&&cn.plug&&!conf?dn+1:0; if(up>1){ up=0; c_plug(1); ui_dirty(); } if(dn>1){ dn=0; c_plug(0); ui_dirty(); }
     if(kick&&(int)(n-kick)>=0){ kick=0; if(us&&!ulive()&&uw_want<0) usb_sel(U_KICK); } }
 /* battery low: a dialog, once for each time it runs down, as soon as somebody can see it */
@@ -364,12 +369,71 @@ void s_reset(int all){ const char*w=all?"recovery_all\n":"recovery_data\n"; int 
 /* ---- sleep ---- screen off, no music, nothing connected: the whole device stands still until a key is pressed. The clock wakes it when it shall switch itself off */
 static u32 boot_s(void){ long t[2]; S2(4263,7,t); return t[0]; } static u32 busy_s; static int calm(void){ return AP.st!=1&&!radio_on()&&!cn.bt&&!bo_on&&!cn.usb&&!sc_pid&&!job.run&&!uw_run&&!sd_run&&!shutting&&!booting_(); }
 #define WALARM "/sys/class/rtc/rtc0/wakealarm"
-static void rtc_at(u32 sec){ char b[24]; uwrite(WALARM,"0\n"); if(!sec) return; if(uread("/sys/class/rtc/rtc0/since_epoch",b,24)<=0) return; u32 n=strtoul(b,0,10); snprintf(b,24,"%u\n",n+sec); uwrite(WALARM,b); }
-static void go_sleep(void){ int off=gset(11)?gset(12)*60:0,left=off?off-(int)(boot_s()-busy_s):0; keep_all(); apd("card 0"); if(bt_get()){ const char*const v[]={"/usr/bin/btctl","suspend",0}; run_wait(v); } S0(4036); if(input_waiting()){ snd_source(); if(bt_get()) btctl("resume"); return; } if(off) rtc_at(MAX(left,5));      /* a key was pressed meanwhile: no sleep */
-    u32 t0=boot_s(); long mono[2]; S2(4263,1,mono); int f=k_open("/sys/power/state",1,0); if(f>=0){ k_write(f,"mem",3); k_close(f); } u32 d=boot_s()-t0; if(off) rtc_at(0); snd_source(); bt_ev("slept %d s",d,0);
-    if(off&&(int)(boot_s()-busy_s)>=off-2&&d>2){ pw_go(0); return; } if(d<1){ dark_t=msnow()|1; if(bt_get()) btctl("resume"); return; }      /* the kernel did not want to */
-    ig_t=msnow()|1; pw_t=0; input_flush(); lit=0; scr_on(); s_awake(); if(bt_get()) btctl("resume"); sd_try=0; }
-static void sleep_pass(u32 n){ static u32 t; if((int)(n-t)<1000) return; t=n; if(!calm()||lit) busy_s=lit&&calm()&&(int)(n-idle_t)>2000?busy_s:boot_s(); if(!calm()) return; if(gset(11)&&(int)(boot_s()-busy_s)>=gset(12)*60){ pw_go(0); return; } if(!lit&&gset(69)&&!scr_sim&&(int)(n-dark_t)>15000&&(int)(n-key_t)>15000) go_sleep(); }
+static int rtc_at(u32 sec){
+    char b[24];
+    if(uwrite(WALARM,"0\n")<0) return 0;
+    if(!sec) return 1;
+    if(uread("/sys/class/rtc/rtc0/since_epoch",b,sizeof b)<=0) return 0;
+    char *end;
+    u32 n=strtoul(b,&end,10);
+    if(end==b || n+sec<n) return 0;
+    snprintf(b,sizeof b,"%u\n",n+sec);
+    return uwrite(WALARM,b)==0;
+}
+
+static u32 sleep_retry;
+static void go_sleep(int off){
+    keep_all();
+    apd("card 0");
+    if(bt_get()){
+        const char*const v[]={"/usr/bin/btctl","suspend",0};
+        run_wait(v);
+    }
+    S0(4036);
+    u32 start=boot_s();
+    enum wake_reason reason=standby_wait(off,busy_s);
+    if(reason==NO_TIMER) sleep_retry=msnow()|1;
+    snd_source();
+    bt_ev("slept %d s",boot_s()-start,0);
+    if(reason==IDLE_OFF && !power_hold()){ pw_go(0); return; }
+    if(bt_get()) btctl("resume");
+    sd_try=0;
+    if(reason!=WAKE_USER){
+        dark_t=msnow()|1;
+        if(power_blocked) busy_s=boot_s();
+        return;
+    }
+    ig_t=msnow()|1;
+    pw_t=0;
+    input_flush();
+    scr_on();
+    s_awake();
+}
+
+static void sleep_pass(u32 n){
+    static u32 t;
+    if((int)(n-t)<1000) return;
+    t=n;
+    if(!calm() || power_blocked){
+        busy_s=boot_s();
+        if(power_blocked && !lit) dark_t=n;
+        return;
+    }
+    if(lit && (int)(n-idle_t)<=2000) busy_s=boot_s();
+    int off=gset(11)?gset(12)*60:0;
+    int due=off && (int)(boot_s()-busy_s)>=off;
+    if(sleep_retry && (u32)(n-sleep_retry)>=120000) sleep_retry=0;
+    int sleep=!sleep_retry && !lit && gset(69) && !scr_sim &&
+              (int)(n-dark_t)>15000 && (int)(n-key_t)>15000;
+    if(!due && !sleep) return;
+    if(power_hold()){
+        busy_s=boot_s();
+        dark_t=n;
+        return;
+    }
+    if(due) pw_go(0);
+    else go_sleep(off);
+}
 /* ---- start and round ---- */
 static void ok_(int id,struct dlg*d){ dlg_close(); }
 /* an update was called off because the internal storage could not be copied to the card (left by upkeep.sh) */
@@ -377,7 +441,7 @@ static void told(void){ static int done; if(done||!free_()) return; done=1; stru
 /* where it happened, for /data/last_exit.log */
 #include <ucontext.h>
 static void on_crash(int s,siginfo_t*i,void*u){ ucontext_t*c=u; char b[120]; int n=snprintf(b,120,"signal %d at %08x from %08x address %08x\n",s,(u32)c->uc_mcontext.pc,(u32)c->uc_mcontext.gregs[31],(u32)(size_t)i->si_addr); k_write(2,b,n); signal(s,SIG_DFL); raise(s); }
-volatile int sys_end; static void on_term(int s){ sys_end=1; }
+static void on_term(int s){ sys_end=1; }
 void sys_init(void){ { struct sigaction a; memset(&a,0,sizeof a); a.sa_sigaction=on_crash; a.sa_flags=SA_SIGINFO|SA_RESETHAND; sigaction(SIGSEGV,&a,0); sigaction(SIGBUS,&a,0); sigaction(SIGILL,&a,0); sigaction(SIGFPE,&a,0); } signal(SIGPIPE,SIG_IGN); signal(SIGTERM,on_term); signal(SIGHUP,SIG_IGN); set_load(); f_mkdir(UL_DIR); f_mkdir(INT); lib_load(); pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a,32768); pthread_create(&t,&a,bl_thr,0); bl_level(); bl_go(1,300); idle_t=msnow(); busy_s=boot_s(); uwrite("/sys/class/leds/pwr_led/brightness","1"); shell_init(); rem_put(); usb_want(); }
 void sys_pass(void){ u32 n=msnow(); if(sys_end){ if(!shutting) keep_all(); apd("quit"); exit(0); } key_pass_(n); light_pass(n); static u32 t; if((int)(n-t)<100) return; t=n; run_reap(); set_save(0); if(!nav_top()) nav_open(&home_page,0,NAV_NONE);
     sd_pass(n); hp_pass(n); conn_pass(n); scan_pass(n); stor_pass(); mm_pass(); bg_pass(n); { static int pl=-1; if(pl!=cn.plug){ if(pl>=0&&(int)(n-b_t)<28500) b_t=n-28500; pl=cn.plug; } } if(!b_n||(int)(n-b_t)>(bt_seen&&(int)(n-bt_seen)<1500?3000:30000)){ bat_take(); ui_dirty(); } if(!ft&&fb_flips>300&&n>45000){ struct kst s; ft=1; if(scr_isquick()&&k_lstat(FTRY,&s)>=0) k_rename(FTRY,"/data/ap80_fast_ok"); }      /* the quick way to the screen works: from now on without the guard of lcd_tune.sh */
