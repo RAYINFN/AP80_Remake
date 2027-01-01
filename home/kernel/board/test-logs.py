@@ -36,3 +36,23 @@ for chip, status, expected in [
         ('c8:b1', 0x30, 'unknown'), ('ff:ff', 0, 'unknown')]:
     assert identify(devices, chip, status)['ecc'] == expected
 print('DMA summary and captured NAND ID/ECC decoding passed')
+storage = runpy.run_path(str(here / 'storage.py'))
+devices = [{'id': key} for key in storage['POLICY']]
+for key in storage['POLICY']:
+    raw = {'ef:aa': 'ef:aa:21', 'b1:48': 'c8:b1:48', 'b2:48': 'c8:b2:48'}.get(key, key)
+    assert identify(devices, raw, 0)['candidate']['id'] == key
+    assert identify(devices, raw, 1)['ecc'] == 'busy'
+    if key in ('c9:51', 'bf:21'):
+        assert identify(devices, raw, 0)['ecc'] == 'unknown'
+assert identify(devices, 'c8:b1:48', 0x30)['ecc'] == 'corrected'
+assert identify(devices, 'ef:aa:22', 0)['candidate'] is None
+log = '''AP80 NAND RDID_le=21aaefff padded_le=0021aaef
+AP80 NAND key=efaa model=W25N01GVxxIG pages=65536 oob=64 B0=10
+AP80 NAND row=1536 C0=00 ecc=0
+AP80 NAND rows=1223 corrected=0 unknown=0 payload=12345678 expected=12345678
+AP80 NAND monitor result=0
+AP80 NAND kernel result=-11'''
+a, b = storage['parse_log'](log, devices)['nand']
+assert a['crc_match'] and a['profile']['id'] == 'ef:aa' and a['RDID_le'] == 'ff:ef:aa:21'
+assert b == {'stage': 'kernel', 'result': -11}
+print('All NAND ID aliases and multi-stage serial capture checks passed')

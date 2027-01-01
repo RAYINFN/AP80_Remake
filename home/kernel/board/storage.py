@@ -49,28 +49,131 @@ def inventory(stock):
                 linux_layout=linux, identical=embedded == linux)
 
 
+# ECC high-nibble classification. '?' is deliberately not a clean result.
+ECC = {
+    'gd2': '0CXC', 'gd3': '0CCCCCCX', 'gd_partial': '0????CCX',
+    'ordinary': '0CX?', 'unknown': '????????',
+}
+# The historical two-byte keys are preserved even when one byte is a suffix.
+POLICY = {
+    'c8:f1': 'gd2', 'c8:f2': 'gd2', 'c8:f4': 'gd2', 'c8:d1': 'gd2',
+    'ef:aa': 'ordinary', 'b1:48': 'gd3', 'a1:e1': 'gd2',
+    'c9:51': 'unknown', 'b2:48': 'gd_partial', '9b:12': 'ordinary',
+    'e5:71': 'ordinary', 'bf:21': 'unknown', 'c8:b1': 'gd_partial',
+}
+
+
+def profiles(stock):
+    import gzip
+    if stock.is_dir():
+        image = (stock / 'UIMAGE.BIN').read_bytes()
+    else:
+        with stock.open('rb') as f:
+            f.seek(53479424)
+            image = f.read(2502902)
+    if hashlib.sha256(image).hexdigest() != '8de542123f72d6d839427936f7a20882abf790f553ba27b245174d96da56ec93':
+        raise ValueError('Expected AP80 2.3 kernel')
+    raw = gzip.decompress(image[64:])
+    table = {}
+    for i in range(9):
+        vendor, chip, name, page, oob, _, block, size, _, tr, _, _, bits = struct.unpack_from(
+            '<IB32s3x10I', raw, 0x4b8010 + i * 80)
+        key = f'{vendor:02x}:{chip:02x}'
+        record = (page, oob, block, size, tr, bits)
+        if table.setdefault(key, record) != record:
+            raise ValueError('Conflicting duplicate ' + key)
+    devices = inventory(stock)['bootloader_candidates']
+    if {d['id'] for d in devices} != set(POLICY) or len(table) != 8:
+        raise ValueError('Unexpected NAND set')
+    for d in devices:
+        key = d['id']
+        if key in table:
+            if table[key][:4] != (d['page'], d['oob'], d['erase'], d['capacity']):
+                raise ValueError('Geometry conflict ' + key)
+            d['read_us'], d['column_cmd_bits'] = table[key][4:]
+        if key in ('c8:f1', 'c8:f2', 'c8:f4'):
+            d['oob'] = 64  # upstream Linux gd5fxgq4xa
+        d['ecc_policy'] = POLICY[key]
+    return devices
+
+
+def emit(devices, path):
+    rows = []
+    for d in devices:
+        key = d['id'].replace(':', '')
+        states = ECC[d['ecc_policy']]
+        rows.append(f'\t{{ 0x{key}, "{d["name"]}", {d["capacity"] // 2048}, '
+                    f'{d["oob"]}, "{states}" }},\n')
+    path.write_text(''.join(rows))
+
+
 def identify(devices, jedec, status):
-    # Offline interpretation of already captured READ ID and C0 status bytes.
-    # See drivers/mtd/devices/nand_device/{gd,winbond}_nand.c in pinned U-Boot.
     raw = bytes.fromhex(jedec.replace(':', ' '))
     if len(raw) not in (2, 3):
         raise ValueError('Expected two or three hexadecimal ID bytes')
-    prefix = raw[:2].hex(':')
-    candidate = next((d for d in devices if d['id'] == prefix), None)
-    result = dict(id=raw.hex(':'), candidate=candidate, ecc='unknown')
-    if status is None or candidate is None:
-        return result
-    if not 0 <= status <= 255:
+    if status is not None and not 0 <= status <= 255:
         raise ValueError('C0 must be a byte')
+    code = raw.hex(':')
+    key = raw[:2].hex(':')
+    if code in ('c8:b1:48', 'c8:b2:48'):
+        key = raw[1:].hex(':')
+    elif len(raw) == 3 and code != 'ef:aa:21':
+        key = None
+    candidate = next((d for d in devices if d['id'] == key), None)
+    result = dict(id=code, candidate=candidate, ecc='unknown')
+    if status is None or not candidate:
+        return result
     if status & 1:
         result['ecc'] = 'busy'
-    elif result['id'] == 'ef:aa:21':
-        result['ecc'] = ['clean', 'corrected', 'uncorrectable', 'reserved'][status >> 4 & 3]
-    elif result['id'] == 'c8:d1':
-        result['ecc'] = ['clean', 'corrected (check F0)', 'uncorrectable', 'corrected'][status >> 4 & 3]
-    elif result['id'] == 'c8:b1':
-        code = status >> 4 & 7
-        result['ecc'] = {0: 'clean', 5: 'corrected', 6: 'corrected', 7: 'uncorrectable'}.get(code, 'unknown')
+    elif key != 'ef:aa' or code == 'ef:aa:21':
+        states = ECC[POLICY[key]]
+        state = states[(status >> 4) & (len(states) - 1)]
+        result['ecc'] = {'0': 'clean', 'C': 'corrected', 'X': 'uncorrectable',
+                         '?': 'unknown'}[state]
+    return result
+
+
+def parse_log(text, devices):
+    result = {}
+    rows = re.findall(r'AP80 DDR CFG=([a-fA-F0-9]{8}) DMMAP0=([a-fA-F0-9]{8}) DMMAP1=([a-fA-F0-9]{8})',
+                      text)
+    if rows:
+        result['ddr'] = []
+        for row in rows:
+            try:
+                result['ddr'].append(memory(*(int(x, 16) for x in row)))
+            except ValueError as exc:
+                result['ddr'].append(dict(raw=row, error=str(exc)))
+    captures = []
+    current = {}
+    for line in text.splitlines():
+        if 'AP80 NAND ' not in line:
+            continue
+        fields = dict(re.findall(r'(\w+)=([\w?-]+)', line))
+        if 'RDID_le' in fields:
+            if current:
+                captures.append(current)
+            current = {k: bytes.fromhex(fields[k])[::-1].hex(':')
+                       for k in ('RDID_le', 'padded_le')}
+        if 'key' in fields:
+            key = bytes.fromhex(fields['key']).hex(':')
+            current['profile'] = next((d for d in devices if d['id'] == key), None)
+            current['configuration'] = fields.get('B0')
+        if 'row' in fields:
+            current.setdefault('samples', []).append(fields)
+        if 'payload' in fields:
+            current['crc_match'] = fields['payload'] == fields.get('expected')
+            for key in ('rows', 'corrected', 'unknown'):
+                current[key] = int(fields[key])
+        match = re.search(r'AP80 NAND (kernel|monitor) result=(-?\d+)', line)
+        if match:
+            current.update(stage=match[1], result=int(match[2]))
+            captures.append(current)
+            current = {}
+    if current:
+        captures.append(current)
+    if captures:
+        result['nand'] = captures
     return result
 
 
@@ -81,19 +184,26 @@ if __name__ == '__main__':
     parser.add_argument('--log', type=Path)
     parser.add_argument('--id', help='captured NAND ID bytes in hex, without dummy bytes')
     parser.add_argument('--c0', type=lambda x: int(x, 0), help='captured status after page read with ECC enabled')
+    parser.add_argument('--emit', type=Path)
     args = parser.parse_args()
     if args.c0 is not None and not args.id:
         parser.error('--c0 requires --id')
     result = inventory(args.stock)
+    result['bootloader_candidates'] = profiles(args.stock)
+    if args.emit:
+        emit(result['bootloader_candidates'], args.emit)
+        raise SystemExit
     if args.id:
         try:
             result['capture'] = identify(result['bootloader_candidates'], args.id, args.c0)
         except ValueError as error:
             parser.error(str(error))
     if args.log:
-        rows = re.findall(r'AP80 DDR CFG=([a-fA-F0-9]{8}) DMMAP0=([a-fA-F0-9]{8}) DMMAP1=([a-fA-F0-9]{8})',
-                          args.log.read_text(errors='replace'))
-        if not rows:
-            parser.error('no AP80 DDR records')
-        result['ddr'] = [memory(*(int(x, 16) for x in row)) for row in rows]
+        try:
+            decoded = parse_log(args.log.read_text(errors='replace'), result['bootloader_candidates'])
+        except (ValueError, KeyError) as error:
+            parser.error(f'incomplete AP80 capture: {error}')
+        if not decoded:
+            parser.error('no AP80 DDR or NAND records')
+        result.update(decoded)
     print(json.dumps(result, indent=2))

@@ -140,3 +140,53 @@ python3 kernel/board/storage.py --id ef:aa:21 --c0 0x10
 ```
 
 工具不会向 NAND 发送命令，不处理坏块，也不会启用闪存写入。
+
+## 第六阶段 · 13 个 NAND 条目的只读适配
+
+**仅限 RAM 验证，禁止刷入。** 默认 off 不访问 SFC。monitor 在 U-Boot 搬移后的 misc_init_r 中读取 NAND，kernel 在 Linux late_initcall 中执行同一套读取代码。两个选项独立，均只从 RAM 启动实验内核，不执行从 NAND 读出的代码。此阶段没有启用 MTD、UBI 或 flash 写操作。
+
+### 硬件依据与覆盖
+
+board/storage.py 校验 2.3 原厂 UBOOT.BIN 和 UIMAGE.BIN 的 SHA256。前者偏移 0x532cc 有 13 条，后者解压后 0x4b8010 有 9 条，其中 C8:D1 重复一次。两表共有的 8 个 ID 校验页大小、OOB、擦除块大小和容量。关联键沿用原厂编号，不能把每个两字节键都当作完整 JEDEC ID。统一为 2 KiB 页、128 KiB 擦除块。容量单位为 MiB，OOB 单位为字节。
+
+|原厂键|U-Boot 标识|容量|OOB|C0 状态处理|
+|---|---|---:|---:|---|
+|C8:F1|GD5F1GQ4U|128|64|两位|
+|C8:F2|GD5F2GQ4U|256|64|两位|
+|C8:F4|GD5F4GQ4U|512|64|两位|
+|C8:D1|GD5F1GQ4UBYIG|128|128|两位，不推断纠错位数|
+|EF:AA|W25N01GVxxIG|128|64|要求 EF:AA:21，保留编码报未知|
+|B1:48|GD5F1GQ4U|128|128|兼容 C8:B1:48，三位|
+|A1:E1|PN26G01AWSIUG-1Gbit|128|128|两位|
+|C9:51|QPSYG01AW0A-A1|128|128|未知|
+|B2:48|GD5F2GQ4UCY1G|256|128|兼容 C8:B2:48，部分三位编码|
+|9B:12|ATO25D1GA|128|64|两位，保留编码报未知|
+|E5:71|DS35Q1GA|128|64|两位，保留编码报未知|
+|BF:21|JSC|128|64|未知|
+|C8:B1|GD5F1GQ4U|128|128|部分三位编码，优先匹配长 ID|
+
+F1/F2/F4 在原厂表的 OOB 项为 0，采用 [Linux v6.14 的 GigaDevice 表](https://github.com/torvalds/linux/blob/v6.14/drivers/mtd/nand/spi/gigadevice.c) 的 64 字节布局。另参考同目录 ato.c、paragon.c、[Dosilicon DS35Q1GA](https://github.com/torvalds/linux/blob/4282ca8931bb8199f569bb2bb46752b22b6b31f4/drivers/mtd/nand/spi/dosilicon.c)、君正 U-Boot 的 drivers/mtd/devices/nand_device 和 X1000/E 编程手册 10.7、10.8 节。OOB 仅作参数核对，本次不读写 OOB。C8:B1、B2:48 的 1 至 4 编码保留为未知。未知状态单独计数，不能据 CRC 一致宣称无位翻转。
+
+### 读取和验证
+
+- 仅在前级已独占交出 SFC、时钟运行、PA26 至 PA31 为功能 1、控制器空闲且中断已屏蔽时尝试。继承时钟、时序和复用，不重设芯片。若 Linux 关闭了时钟，kernel 可能返回 -EAGAIN。引导器版可以在更早阶段观察。硬件交接和实际型号尚未上板确认。
+- 唯一命令为 9F 读 ID、0F 读状态、13 页加载和 03 读缓存。标准单线 PIO 从列零读整页。两种 ID 时序各读两遍，拒绝不一致或相互冲突的候选。检查 B0 的 ECC 和 OTP 位，不主动改写配置。超时停止本次校验。读页会改变 NAND 的易失缓存，不能与其他控制器用户并发运行。
+- 从物理地址 3 MiB 开始连续读取，限制在原厂 4 MiB 读取窗口内。先核验 uImage 头 CRC32，再按声明长度流式核验内容 CRC32。没有自动跳过坏块或尝试其他分区。实机存在重映射、坏块、不同镜像或读时序不兼容时可能校验失败，失败不代表闪存损坏。CRC 校验也不能证明镜像来源。
+- 日志中 corrected 和 unknown 为页数。result=0 表示两个 CRC 均通过。超时、ID 冲突、ECC 不可纠正、控制器不可用等情况保留错误码。用 storage.py --log 解析串口记录。日志解析会把按小端打印的原始 ID 恢复为线序。
+
+### 复现
+
+在 home 下执行，计算机上的模拟测试还需要 zlib 开发头。AP80_STOCK 可指定原厂 update.upt 的绝对路径或含 UBOOT.BIN 和 UIMAGE.BIN 的目录。
+
+```sh
+python3 kernel/board/test-nand.py
+python3 kernel/board/test-logs.py
+bash kernel/board/build.sh /tmp/ap80-board6
+NAND_TEST=monitor bash kernel/uboot/build.sh /tmp/ap80-boot6-monitor
+NAND_TEST=kernel bash kernel/uboot/build.sh /tmp/ap80-boot6-kernel
+python3 kernel/uboot/pair.py /tmp/ap80-board6 /tmp/ap80-boot6-monitor
+python3 kernel/uboot/pair.py /tmp/ap80-board6 /tmp/ap80-boot6-kernel
+python3 kernel/board/storage.py --log serial.txt
+```
+
+test-nand.py 使用模拟控制器运行驱动中的实际 C 函数，将用户提供的 2.3 内核镜像放在模拟 NAND 的对应位置。每种配置读取 1223 页，另测 ID 不稳定、超时、FIFO 错误、ECC 禁用、不可纠正错误、地址越界、非法命令及头部和内容损坏。测试不能验证实际接线、SFC 时序或不同芯片的电气特性。

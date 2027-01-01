@@ -18,3 +18,14 @@ case ${DISPLAY_TEST:-off} in
     dma) sed -i '/^#define CONFIG_BOOTARGS /s/ ro"/ ro ap80_display=dma"/' include/configs/ap80.h ;;
     *) echo "Expected DISPLAY_TEST=off, te or dma" >&2; exit 1 ;;
 esac
+case ${NAND_TEST:-off} in
+    off) ;;
+    kernel) sed -i '/^#define CONFIG_BOOTARGS /s/"$/ ap80_nand=verify"/' include/configs/ap80.h ;;
+    monitor)
+        echo '#define CONFIG_MISC_INIT_R 1' >> include/configs/ap80.h
+        echo '#define AP80_MONITOR 1' >> board/ingenic/ap80/board.c
+        cat "$here/../board/ap80-nand.c" >> board/ingenic/ap80/board.c
+        python3 "$here/../board/storage.py" --stock "${AP80_STOCK:-$here/../../../firmware/official/2.3/update.upt}" --emit board/ingenic/ap80/nand.inc
+        ;;
+    *) echo "Expected NAND_TEST=off, kernel or monitor" >&2; exit 1 ;;
+esac

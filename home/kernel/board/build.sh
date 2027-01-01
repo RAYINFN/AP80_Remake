@@ -10,6 +10,7 @@ mkdir "$obj"
 source "$here/prepare-sdk.sh"
 python3 "$here/board/prepare.py" "$PWD"
 python3 "$here/board/panel.py" "${AP80_STOCK:-$here/../../firmware/official/2.3/update.upt}" "$PWD/arch/mips/xburst/soc-x1000/chip-x1000/ap80/ssd2805.inc"
+python3 "$here/board/storage.py" --stock "${AP80_STOCK:-$here/../../firmware/official/2.3/update.upt}" --emit "$PWD/arch/mips/xburst/soc-x1000/chip-x1000/ap80/nand.inc"
 mmcc -static -Os -Wall -Werror "$here/board/init.c" -o "$out/ram-init"
 cat > "$out/init.list" <<LIST
 dir /dev 755 0 0

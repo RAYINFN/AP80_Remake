@@ -71,6 +71,31 @@ def stock(directory):
                 display=[string(raw, mode[0]), *mode[1:5]])
 
 
+def verify_nand(raw, table, base):
+    # Recreate the generated initializer from linked MIPS o32 structures.
+    def text_at(ptr):
+        pos = ptr - base
+        check(0 <= pos < len(raw), 'NAND string address')
+        return raw[pos:raw.index(b'\0', pos)].decode('ascii')
+
+    rows = []
+    for index in range(13):
+        key, name, pages, oob, states = struct.unpack_from('<5I', raw, table + 20 * index)
+        rows.append(f'\t{{ 0x{key:04x}, "{text_at(name)}", {pages}, {oob}, "{text_at(states)}" }},\n')
+    check(hashlib.sha256(''.join(rows).encode()).hexdigest() ==
+          '25766e2206474733f5d1f4bd6ea0b963ab8e0be938b223948d3fcad6cf24a5f4',
+          '13 NAND profiles')
+    print('Linked AP80 NAND profiles verified (13)')
+
+
+def verify_monitor(out):
+    symbols = (out / 'src/symbols').read_text()
+    match = re.search(r'^([0-9a-f]+) [a-zA-Z] ap80_parts$', symbols, re.M)
+    check(match and ' T misc_init_r' in symbols, 'NAND monitor hook')
+    verify_nand((out / 'ap80-ram-stage2.bin').read_bytes(),
+                int(match[1], 16) - 0x80100000, 0x80100000)
+
+
 def verify(out):
     ref = json.loads(REFERENCE.read_text())
     raw = (out / 'ap80.bin').read_bytes()
@@ -79,6 +104,8 @@ def verify(out):
         addr, _, name = line.split()[:3]
         symbols[name] = int(addr, 16) - BASE
     check(symbols['_text'] == 0, 'load address')
+    verify_nand(raw, symbols['ap80_parts'], BASE)
+    check('ap80_nand_init' in symbols, 'NAND init')
     table = symbols["ap80_program"]
     check(hashlib.sha256(raw[table:table+341*8]).hexdigest() ==
           "042e959290f97e3208026a85f866938a99892fa5d948e4e32571e8f6c0ab7ee0", "SSD2805")
@@ -102,8 +129,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--stock', action='store_true')
+    parser.add_argument('--monitor', action='store_true')
     args = parser.parse_args()
-    if args.stock:
+    if args.monitor:
+        verify_monitor(args.directory)
+    elif args.stock:
         print(json.dumps(stock(args.directory), indent=2))
     else:
         verify(args.directory)
