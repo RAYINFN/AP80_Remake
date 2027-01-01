@@ -46,16 +46,16 @@ def exercise(request, run, vm, work):
         assert grid.getpixel((24, y)) == (85, 85, 85)
     strip = (0, 387, 360, 428)
     assert not grid.crop(strip).getbbox()
+    player_icon = (120, 440, 150, 468)
+    assert grid.crop(player_icon).convert("L").getextrema()[1] == 98
     tap(135, 454)
-    empty = shot("no-media", 2)
+    assert shot("disabled-tap").crop((0, 26, 360, 480)) == grid.crop((0, 26, 360, 480))
     art_area = (76, 42, 284, 250)
     def check_note(im):
         pixels = list(im.crop(art_area).getdata())
         assert all(r == g == b for r, g, b in pixels)
         assert sum(r == 255 for r, g, b in pixels) > 200
         assert pixels.count((0, 0, 0)) > 39000
-    check_note(empty)
-    tap(225, 454)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as f:
         f.setparams((1, 2, 44100, 44100*45, "NONE", "NONE"))
@@ -95,7 +95,11 @@ def exercise(request, run, vm, work):
     assert not shot("albums").crop(strip).getbbox()
     tap(45, 454)
     tap(95, 121)
-    assert not shot("all").crop(strip).getbbox()
+    all_songs = shot("all")
+    assert not all_songs.crop(strip).getbbox()
+    assert all_songs.crop(player_icon) == grid.crop(player_icon)
+    tap(135, 454)
+    assert shot("all-disabled-tap").crop((0, 26, 350, 480)) == all_songs.crop((0, 26, 350, 480))
     tap(225, 454)
     tap(100, 55)
     tap(72, 398)
@@ -118,7 +122,6 @@ def exercise(request, run, vm, work):
     time.sleep(1)
     missing = shot("no-cover", 2)
     check_note(missing)
-    assert missing.crop(art_area) != empty.crop(art_area)
     tap(108, 393)
     time.sleep(1)
     assert shot("previous", 2).crop(art_area) == playing.crop(art_area)
@@ -137,6 +140,11 @@ def exercise(request, run, vm, work):
         state = shot(name)
         assert state.crop(library_area) == grid.crop(library_area)
         assert bool(state.crop(strip).getbbox()) == (name == "resumed")
+        assert state.crop(player_icon).convert("L").getextrema()[1] == 255
+        if name == "paused":
+            tap(135, 454)
+            assert shot("paused-player", 2).crop(art_area) == playing.crop(art_area)
+            tap(225, 454)
     request("k 115 1")
     request("k 115 0")
     time.sleep(.15)

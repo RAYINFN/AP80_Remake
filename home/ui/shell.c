@@ -74,6 +74,7 @@ static void quick_draw(void){
         }
     }
 }
+static int can_open_player(void){ return N.has&&!radio_on(); }
 static int nav_event(void*u,struct ev*e){
  if(e->t!=EV_TAP) return 1;
  struct page*p=nav_top();
@@ -85,8 +86,9 @@ static int nav_event(void*u,struct ev*e){
    break;
  }
  case 2:
+   if(!can_open_player()) break;
    library_cancel_search();
-   if(!radio_on()) song_open();
+   song_open();
    break;
  case 3: library_cancel_search(); nav_home(); break;
  case 4:
@@ -110,8 +112,9 @@ static void footer(struct page*p){
  r_rect(8,NAV_Y,344,1,0xff777777);
  for(int i=1;i<=4;i++){
    int x=i*90-45,y=(NAV_Y+480)/2;
-   u32 c=i==active||hot(i)?th->accent:WHITE;
-   hit(i,x-45,NAV_Y,90,480-NAV_Y,0);
+   int enabled=i!=2||can_open_player();
+   u32 c=enabled?(i==active||hot(i)?th->accent:WHITE):0xff626262;
+   hit(enabled?i:-1,x-45,NAV_Y,90,480-NAV_Y,0);
    static const int icon[]={IC_BACK,IC_NOW,IC_LIBRARY,IC_GEAR};
    r_icon(icon[i-1],x-14,y-14,28,c);
  }
