@@ -32,3 +32,21 @@ bash kernel/boot.sh /tmp/ap80-kernel-run/malta
 - 此处的 MIPS 汇编器默认启用 Loongson 3 的 LL/SC 修正，会在旧内核的 futex 异常表所指位置插入一条 sync 指令。X1000 和 Malta 24Kf 构建显式使用 `-Wa,-mno-fix-loongson3-llsc`。没有删除内核 futex 自检。
 - 3.10 的 MIPS bootmem 以 initrd 末尾和内核末尾中的较高者作为起始保留区终点。用 QEMU loader 把测试 initramfs 放在物理地址 8 MiB，避免 64 MiB 模拟机的页描述符分配失败。地址仅用于本目录的最小 Malta 测试内核。
 - 老源码配合 GCC 14 会产生属性、旧代码布尔运算和链接段权限等警告。这里只验证调度路径的构建和基本功能，不能以模拟器时延推断实机丢帧、音频断流或续航。
+
+## 第二阶段 · 初代 AP80 内存盘内核
+
+在 home 目录执行以下命令。第一行独立构建 X1000 内核，第二行需要前一阶段生成的 Malta 内核，仅测试诊断程序。
+
+```sh
+bash kernel/board/build.sh /tmp/ap80-lab
+bash kernel/board/smoke.sh /tmp/ap80-lab /tmp/ap80-kernel-run/malta
+python3 kernel/board/verify.py --stock /path/to/extracted/iso > /tmp/ap80-stock.json
+diff -u kernel/board/stock.json /tmp/ap80-stock.json
+```
+
+构建结果包括 ap80/vmlinux、ap80.bin、ap80/.config、System.map 和 SHA256SUMS。**仅用于实验，禁止直接刷写或替换 UIMAGE.BIN。** 构建脚本不修改 U-Boot、原固件及 rootfs。它使用单独的 AP80 板型，保留引导器传入的内存参数，禁用 MTD、MMC、USB 和挂起。24 MHz 外部晶振与 OST 时钟源沿用参考板设置，仍需实测。CFS 实验开关初始值为 0。
+
+- 官方 2.3 的 UART2 使用 PC31 功能 1，只有一个引脚。早期日志仅尝试已初始化的 UART2，未验证串口接收。诊断程序通过控制台输出内核版本、可用内存和输入设备，阻塞读取 event0。四个低电平有效按键分别是 PB9 播放、PB28 下一曲、PB10 上一曲和 PB31 电源。电源键保留唤醒标记。滚轮尚未接入。
+- 校验脚本用 SHA256 锁定两个原厂文件，再从解压的内核读取表格。stock.json 中 buttons 对应 SDK 的 gpio_keys_button 字段顺序，mux 为名称、端口编号、功能、掩码，i2c 为名称、十六进制地址、IRQ。display 为名称、刷新率字段、宽、高、像素时钟周期（ps）。刷新率字段为 0，不能据此推断实际帧率。两种触控设备的登记信息不能确定实机型号。
+- partitions 为名称、起点、长度（字节），末项长度 0 保留原值。默认 U-Boot 从 3 MiB 偏移读 4 MiB，内核分区为 6 MiB。还需核对实机启动日志、/proc/cmdline、/proc/meminfo 和 /proc/mtd。默认 mem=32M 不能确定实际物理容量。不要依据默认值修改内存或分区。
+- 构建结束时自动对比链接产物中的四条按键记录及唯一的 UART2 复用项，同时验证 CFS 默认值和内置诊断程序。Malta 没有 AP80 外设，该配置下 devtmpfs 和 event0 缺失属预期。验证实机串口、时钟和内存后，再逐项接入供电、显示、触控、音频与存储。
