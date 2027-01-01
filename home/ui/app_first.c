@@ -19,7 +19,7 @@ static void d_hi(void){ ground(0); if(!hi0) hi0=ui_now|1; u32 t=ui_now-hi0; int 
     in.to=1; spring(&in,5); float w=CLAMP(in.v,0,1); if(q<1) ui_dirty(); else ui_after(STAY-SWAP/2-k+2); int z=54; while(z>34&&btw(hi[i].hi,z)>320) z-=2; int up=(int)(26*(1-w)+.5f);
     r_cbtext(0,360,214+d+up,z,A(th->text,(int)(255*q*w)),hi[i].hi); r_ctext(10,340,258+d/2+up,19,A(th->dim,(int)(255*q*w)),hi[i].to); button(hi[i].go,404,(int)(255*w)); }
 /* ---- language ---- */
-static void d_lang(struct page*p){ r_rect(0,0,360,480,th->bg); scroll_begin(&p->s,178,480); memset(&ls,0,sizeof ls); ls.card=-1; ls.y=6; for(int i=0,c=gset(5);i<2;i++) row(I_LANG+i,-1,0,lang_z[i],0,0,p->b&&i==c?R_CHECK|R_ON:R_CHEV); list_card_end(); scroll_end(&p->s,ls.y+10);
+static void d_lang(struct page*p){ r_rect(0,0,360,480,th->bg); scroll_begin(&p->s,178,480); memset(&ls,0,sizeof ls); ls.card=-1; ls.y=6; for(int i=0,c=gset(5);i<2;i++) row(I_LANG+i,lang_z[i],0,0,p->b&&i==c?R_CHECK|R_ON:0); list_card_end(); scroll_end(&p->s,ls.y+10);
     r_rect(0,0,360,178,th->bg); if(p->s.y>0) r_rect(0,177,360,1,th->line); title(IC_LANG,0xff3e91ff,T("选择语言","Language"),zh?"Language":"选择语言"); }
 /* ---- done: the ring closes, then the tick ---- */
 static struct spring ok,tick_; static void d_done(void){ ground(3); ok.to=1; spring(&ok,5.5f); if(ok.v>.8f) tick_.to=1; spring(&tick_,13); float v=CLAMP(ok.v,0,1),k=CLAMP(tick_.v,0,1); if(v>.01f) r_ring(180,168,52,7,0,v>.985f?1:v,th->ok); if(k>.02f){ int z=(int)(40+24*k); r_icon(IC_CHECK,180-z/2,168-z/2,z,A(th->ok,(int)(255*k))); }

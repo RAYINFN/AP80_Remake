@@ -54,10 +54,29 @@ static void footer(struct page*p){
  }
 }
 /* ---- volume ---- */
-static struct{ u32 t; int on; struct spring s,v; } V;
-void shell_volume(void){ if(!s_screen()) return; V.t=msnow(); if(!V.on&&V.s.v<.01f) V.v.v=vol_get()/(float)vol_max(); V.on=1; V.s.to=1; ui_dirty(); }
-static int vol_ev(void*u,struct ev*e){ if(e->t==EV_DRAG||e->t==EV_UP){ float v=CLAMP((286-e->y)/186.f,0,1); vol_set((int)(v*vol_max()+.5f)); V.t=msnow(); } return 1; }
-static void volume(void){ if(V.on&&(int)(ui_now-V.t)>1900){ V.on=0; V.s.to=0; } if(V.on) ui_after(1910-(int)(ui_now-V.t)); if(!spring(&V.s,17)&&!V.on) return; int n=vol_get(); V.v.to=n/(float)vol_max(); spring(&V.v,24); hit_owner(vol_ev,0); float q=CLAMP(V.s.v,0,1); r_push((int)(70*(1-q)),0,(int)(255*q)); r_rrect(291,39,60,289,30,ALLC,0x1c000000); r_rrect(292,40,58,286,29,ALLC,th->light?0xfaffffff:0xf4262c34); char b[8]; snprintf(b,8,"%d",n); r_cbtext(292,58,68,18,th->text,b); r_rrect(303,82,36,206,18,ALLC,th->btn2); r_clip(303,82,36,206,18); int h=(int)(206*CLAMP(V.v.v,0,1)+.5f); r_rect(303,288-h,36,h,th->accent); r_pop(); r_icon(n?IC_VOL:IC_VOL0,310,295,22,th->dim); hit(1,288,40,66,286,H_DRAG); r_pop(); }
+enum{ VOL_X=16,VOL_W=274,VOL_TOP=26+8,VOL_MS=1900 };
+static struct{ u32 t; int on; } V;
+void shell_volume(void){
+    if(!s_screen()) return;
+    V.t=msnow(); V.on=1;
+    ui_dirty();
+}
+static void volume(void){
+    if(!V.on) return;
+    int left=VOL_MS-(int)(ui_now-V.t);
+    if(left<=0){ V.on=0; return; }
+    ui_after(left);
+    int n=vol_get(),w=VOL_W*n/vol_max();
+    char b[8];
+    snprintf(b,sizeof b,"%d",n);
+    /* Mask the full header, including the search field. */
+    r_rect(0,26,360,54,th->bg);
+    r_rect(VOL_X,VOL_TOP+19,VOL_W,6,th->btn2);
+    if(w) r_rect(VOL_X,VOL_TOP+19,w,6,th->accent);
+    r_rtext(344,VOL_TOP+29,18,th->text,b,48);
+    hit_owner(0,0);
+    hit(-1,0,26,360,54,0);
+}
 /* ---- power ---- */
 static struct{ int on,go,at; u32 t; struct spring s; } W;
 static int W_on(void){ return W.on; } void shell_power(void){ if(W.on) return; W.on=1; W.t=msnow(); W.s.to=1; ui_dirty(); } static void power_end(void){ if(!W.on) return; W.on=0; W.s.to=0; pw_free(); ui_dirty(); }
@@ -78,5 +97,5 @@ void shell_draw(void){
  if(p&&!(p->c->flags&PF_NOBAR)) status(th->text);
  volume(); ui_notices(); power();
 }
-void shell_off(void){ V.on=0; V.s=(struct spring){0,0,0}; ui_dirty(); }
+void shell_off(void){ V.on=0; ui_dirty(); }
 void shell_init(void){}

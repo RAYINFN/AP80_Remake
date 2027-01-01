@@ -36,7 +36,7 @@ void hit_owner(evfn*f,void*u){ own=f; own_u=u; }
 static void zone(int id,int x,int y,int w,int h,int fl,struct scroll*s){ if(mute||nz>=NZ) return; int b[4]; r_bounds(b); x+=r_x(); y+=r_y(); int x0=MAX(x,b[0]),y0=MAX(y,b[1]),x1=MIN(x+w,b[2]),y1=MIN(y+h,b[3]); if(x0>=x1||y0>=y1) return; Z[nz++]=(struct zone){id,x0,y0,x1,y1,fl,own,own_u,s}; }
 void hit(int id,int x,int y,int w,int h,int fl){ zone(id,x,y,w,h,id<0?H_STOP:fl,0); }      /* id -1: nothing below can be reached here */
 int touching;
-static struct{ int down,moved,mode,x0,y0,x,y,lx,ly,longd; struct zone z; float vx,vy; i64 t; u32 t0; struct scroll*s; float sy; struct zone fl; u32 ft; } tc;
+static struct{ int down,moved,mode,x0,y0,x,y,lx,ly,longd; struct zone z; float vx,vy; i64 t; u32 t0; struct scroll*s; struct zone fl; u32 ft; } tc;
 enum{ M_NONE,M_DRAG,M_SCROLL,M_PAN,M_DEAD };
 static int same(const struct zone*z,int id){ return z->id==id&&z->f==own&&z->u==own_u; }
 int hot(int id){ if(mute) return 0; if(tc.down&&!tc.moved&&!(tc.z.flags&(H_QUIET|H_STOP))&&same(&tc.z,id)){ int d=(int)(ui_now-tc.t0); if(d<45&&tc.z.s){ ui_after(46-d); return 0; } return 1; } if(tc.ft&&same(&tc.fl,id)) return 1; return 0; }
@@ -111,9 +111,13 @@ void ui_touch(int k,int x,int y,i64 t){ ui_now=msnow();
     if(k==1){ int dt=(int)(t-tc.t); if(dt>3000){ float vx=(x-tc.lx)*1e6f/dt,vy=(y-tc.ly)*1e6f/dt; if(dt>90000) tc.vx=vx,tc.vy=vy; else { tc.vx=tc.vx*.4f+vx*.6f; tc.vy=tc.vy*.4f+vy*.6f; } tc.lx=x; tc.ly=y; tc.t=t; } int px=tc.x,py=tc.y; tc.x=x; tc.y=y; if(px==x&&py==y) return;
         if(tc.mode==M_DRAG){ tell(&tc.z,EV_DRAG); return; } if(tc.mode==M_DEAD) return;
         if(!tc.mode){ int dx=x-tc.x0,dy=y-tc.y0; if(dx*dx+dy*dy<100) return; tc.moved=1; int h=(dx<0?-dx:dx)>(dy<0?-dy:dy); struct zone*z=find(tc.x0,tc.y0,h?H_HPAN:H_VPAN),*s=h?0:find(tc.x0,tc.y0,H_SCROLL);
-            if(s&&(!z||z<s)){ tc.mode=M_SCROLL; tc.s=s->s; tc.sy=s->s->y; tc.s->on=1; tc.s->v=0; } else if(z){ tc.mode=M_PAN; tc.z=*z; tc.longd=h?3:0; tc.x0=x; tc.y0=y; tell(&tc.z,EV_PAN0); }
+            if(s&&(!z||z<s)){ tc.mode=M_SCROLL; tc.s=s->s; tc.s->on=1; tc.s->v=0; } else if(z){ tc.mode=M_PAN; tc.z=*z; tc.longd=h?3:0; tc.x0=x; tc.y0=y; tell(&tc.z,EV_PAN0); }
             else tc.mode=M_DEAD; tc.x0=x; tc.y0=y; ui_dirty(); return; }
-        if(tc.mode==M_SCROLL){ float m=tc.s->max,v=tc.sy; if(v<0) v*=3; else if(v>m) v=m+(v-m)*3; v-=y-tc.y0; if(v<0) v/=3; else if(v>m) v=m+(v-m)/3; tc.s->y=v; ui_dirty(); }
+        if(tc.mode==M_SCROLL){
+            struct scroll*s=tc.s;
+            float next=CLAMP(s->y+py-y,0,s->max);
+            if(next!=s->y){ s->y=next; ui_dirty(); }
+        }
         else if(tc.mode==M_PAN) tell(&tc.z,EV_PAN); return; }
     /* released */
     if(t-tc.t>80000) tc.vx=tc.vy=0; touching=tc.down=0; int m=tc.mode; tc.mode=0; ui_dirty();
@@ -122,23 +126,33 @@ void ui_touch(int k,int x,int y,i64 t){ ui_now=msnow();
 /* the screen goes off: whatever the finger was doing is over, and nothing half done is there when it comes on again */
 void ui_off(void){ clock60.active=0; entered=0; memset(&tc,0,sizeof tc); touching=0; shell_off(); }
 /* ---- scrolling ---- */
-void scroll_begin(struct scroll*s,int y0,int y1){ s->y0=y0; s->y1=y1; if(!s->on&&!mute){ float m=s->max,b=s->y<0?s->y:s->y>m?s->y-m:0; if(b!=0){ float h=ui_dt*20; b/=1+h+h*h/2; s->v=0; if(b<.6f&&b>-.6f) b=0; s->y=(s->y<0?0:m)+b; ui_dirty(); } else if(s->v!=0){ s->y+=s->v*ui_dt; s->v*=1-MIN(ui_dt*2.95f,.5f); if(s->v<30&&s->v>-30) s->v=0; if(s->y<-30||s->y>m+30) s->v=0; ui_dirty(); } }
+static void scroll_step(struct scroll*s,float dt){
+    float y=s->y+s->v*dt;
+    s->y=CLAMP(y,0,s->max);
+    s->v*=1-MIN(dt*2.95f,.5f);
+    if(y<=0||y>=s->max||(s->v<30&&s->v>-30)) s->v=0;
+}
+void scroll_begin(struct scroll*s,int y0,int y1){
+    s->y0=y0; s->y1=y1;
+    if(!s->on&&!mute&&s->v!=0){
+        scroll_step(s,ui_dt);
+        if(s->v!=0) ui_dirty();
+    }
     zone(0,0,y0,360,y1-y0,H_SCROLL,s); r_clip(0,y0,360,y1-y0,0); int y=(int)(s->y+(s->y<0?-.5f:.5f)); r_push(0,y0-y,255); }
 /* the bar of a long list can be pulled */
 static int bar_ev(void*u,struct ev*e){ struct scroll*s=u; static float y; if(e->t==EV_DOWN) y=s->y; else if(e->t==EV_DRAG){ int H=s->y1-s->y0,k=MAX(H*H/(s->max+H),46); s->y=CLAMP(y+e->dy*(float)s->max/(H-k),0,s->max); s->v=0; } return 1; }
-void scroll_end(struct scroll*s,int h){ r_pop(); int H=s->y1-s->y0; int m=MAX(h-H,0); if(m!=s->max){ s->max=m; if(!s->on&&s->y>m){ s->y=m; ui_dirty(); } } if(m>0){ int k=MAX(H*H/(m+H),24); float y=CLAMP(s->y,0,m); int moving=s->on||s->v!=0; static struct spring a; if(!mute){ a.to=moving?1:.45f; spring(&a,9); } int big=m>3000; if(big) k=MAX(k,46); int g=big&&tc.down&&tc.mode==M_DRAG&&tc.z.f==bar_ev; r_rrect(big?353:355,s->y0+2+(int)((H-4-k)*y/m),big?5:3,k,big?2:1,ALLC,g?th->accent:A(th->dim,(int)(200*a.v))); if(big){ r_pop(); evfn*f=own; void*u=own_u; hit_owner(bar_ev,s); zone(1,338,s->y0+(int)((H-k)*y/m)-10,22,k+20,H_DRAG,0); hit_owner(f,u); return; } } r_pop(); }
+void scroll_end(struct scroll*s,int h){ r_pop(); int H=s->y1-s->y0; int m=MAX(h-H,0); if(m!=s->max){ s->max=m; if(s->y>m){ s->y=m; s->v=0; ui_dirty(); } } if(m>0){ int k=MAX(H*H/(m+H),24); float y=CLAMP(s->y,0,m); int moving=s->on||s->v!=0; static struct spring a; if(!mute){ a.to=moving?1:.45f; spring(&a,9); } int big=m>3000; if(big) k=MAX(k,46); int g=big&&tc.down&&tc.mode==M_DRAG&&tc.z.f==bar_ev; r_rrect(big?353:355,s->y0+2+(int)((H-4-k)*y/m),big?5:3,k,big?2:1,ALLC,g?th->accent:A(th->dim,(int)(200*a.v))); if(big){ r_pop(); evfn*f=own; void*u=own_u; hit_owner(bar_ev,s); zone(1,338,s->y0+(int)((H-k)*y/m)-10,22,k+20,H_DRAG,0); hit_owner(f,u); return; } } r_pop(); }
 int scroll_to(struct scroll*s,float y){ if(y>s->max) y=s->max; if(y<0) y=0; float d=y-s->y; if(d<.6f&&d>-.6f){ s->y=y; return 0; } float h=ui_dt*9; s->y=y-d/(1+h+h*h/2); s->v=0; ui_dirty(); return 1; }
 int scroll_sees(int y,int h){ int b[4]; r_bounds(b); y+=r_y(); return y<b[3]&&y+h>b[1]; }
 /* ---- controls ---- */
 void ui_press(int id,int x,int y,int w,int h,int r){ if(hot(id)) r_rrect(x,y,w,h,r,ALLC,th->press); }
-void head(int kind,const char*t,const char*sub){
-    (void)kind;
-    r_btext(20,sub?64:74,sub?18:20,th->text,t,264);
-    if(sub) r_text(20,83,13,th->dim,sub,264);
+void head(int x,const char*t,const char*sub){
+    r_btext(x,sub?64:74,sub?18:20,th->text,t,264);
+    if(sub) r_text(x,83,13,th->dim,sub,264);
 }
 void head_act(int id,int ic){ if(hot(id)) r_rrect(296,44,46,46,23,ALLC,th->btn2); r_icon(ic,307,55,24,th->text); hit(id,286,34,74,68,0); }
-int head_bar(int kind,int n,const char*const*s,int on,int menu){
-    (void)kind;
+int head_bar(int n,const char*const*s,int on,int menu){
+
     int w=336/n;
     for(int i=0;i<n;i++){
         int x=12+i*w,z=fs(),id=ID_HEAD+1+i;
@@ -159,12 +173,23 @@ void list_card(void){ list_card_end(); ls.y0=ls.y; ls.n=0; ls.card=-1; ls.first=
 void list_card_end(void){ if(ls.first==1){ r_height(ls.card,ls.y-ls.y0); ls.first=0; ls.card=-1; ls.y+=12; } }
 void list_gap(int h){ list_card_end(); ls.y+=h; }
 void list_head(const char*s){ list_card_end(); r_text(28,ls.y+20,15,th->dim,s,300); ls.y+=30; }
-int row_box(int id,int h,int fl){ if(ls.first!=1) list_card(); int y=ls.y; ls.y+=h; int k=ls.n++; if(!scroll_sees(y,h)) return -1;  if(id){ ui_press(id,15,y+3,330,h-6,15); hit(id,12,y,336,h,H_LONG); } return y; }
+int row_box(int id,int h,int fl){ if(ls.first!=1) list_card(); int y=ls.y; ls.y+=h; int k=ls.n++; if(!scroll_sees(y,h)) return -1;
+    if(ls.dividers&&k) r_rect(SETTING_X,y,360-2*SETTING_X,1,th->line);
+    if(id){ ui_press(id,15,y+3,330,h-6,15); hit(id,12,y,336,h,H_LONG); } return y; }
 void ui_tile(int ic,int x,int y,int sz,u32 t){ r_icon(ic,x+3,y+3,sz-6,th->text); }
-int row(int id,int ic,u32 tint,const char*t,const char*sub,const char*val,int fl){ int h=sub?64:54,F=fs(),y=row_box(fl&R_OFF?0:id,h,fl); if(y<0) return -1; int x=28,m=y+h/2,x1=332; u32 ct=fl&R_OFF?th->faint:fl&R_RED?th->danger:th->text; if(ic>=0){ if(tint) ui_tile(ic,24,m-16,32,tint); else r_icon(ic,27,m-13,26,th->dim); x=68; }
-    if(fl&R_CHEV){ r_icon(IC_CHEV,x1-15,m-10,20,th->faint); x1-=20; } if(fl&R_SW){ ui_switch(x1-48,m-14,fl&R_ON?1:0,id); x1-=58; } if(fl&R_CHECK){ if(fl&R_ON) r_icon(IC_CHECK,x1-22,m-11,22,th->accent); x1-=30; }
-    int tw_=tw(t,F); if(val&&*val){ int v=MIN(tw(val,16),MAX(x1-x-tw_-14,90)); r_rtext(x1,m+6,16,th->dim,val,v); x1-=v+12; } r_text(x,sub?m-3:m+F*3/8,F,ct,t,x1-x); if(sub) r_text(x,m+19,14,th->dim,sub,x1-x); return y; }
-int row_slider(int id,int ic,float v,const char*val){ int y=row_box(0,54,0); if(y<0) return -1; r_icon(ic,27,y+14,26,th->dim); int x1=332; if(val){ r_rtext(332,y+35,16,th->dim,val,50); x1=286; } ui_slider(id,66,y+27,x1-66,v,8); return y; }
+int row(int id,const char*t,const char*sub,const char*val,int fl){ int h=sub?64:54,F=fs(),y=row_box(fl&R_OFF?0:id,h,fl); if(y<0) return -1; int x=28,m=y+h/2,x1=332; u32 ct=fl&R_OFF?th->faint:fl&R_RED?th->danger:th->text; if((fl&R_CHECK)&&(fl&R_ON)) ct=th->accent;
+    if(fl&R_SW){ ui_switch(x1-48,m-14,fl&R_ON?1:0,id); x1-=58; }
+    int tw_=tw(t,F); if(val&&*val){ int v=MIN(tw(val,16),MAX(x1-x-tw_-14,90)); r_rtext(x1,m+6,16,fl&R_ON?th->accent:th->dim,val,v); x1-=v+12; } r_text(x,sub?m-3:m+F*3/8,F,ct,t,x1-x); if(sub) r_text(x,m+19,14,th->dim,sub,x1-x); return y; }
+int row_slider(int id,const char*label,float v,const char*val){
+    int y=row_box(0,54,0);
+    if(y<0) return -1;
+    int z=fs();
+    while(z>12&&tw(label,z)>SLIDER_X-SETTING_X-8) z--;
+    r_text(SETTING_X,y+27+z*3/8,z,th->text,label,SLIDER_X-SETTING_X-8);
+    r_rtext(332,y+33,16,th->dim,val,44);
+    ui_slider(id,SLIDER_X,y+27,SLIDER_W,v,8);
+    return y;
+}
 void ui_slider(int id,int x,int y,int w,float v,int t){ v=CLAMP(v,0,1); int on=hot(id)||(tc.down&&tc.mode==M_DRAG&&same(&tc.z,id)&&!mute),h=on?t+4:t,k=(int)(v*w+.5f); r_rrect(x,y-h/2,w,h,h/2,ALLC,th->btn2); if(k>0){ r_rrect(x,y-h/2,MAX(k,h),h,h/2,ALLC,th->accent); } int r=on?12:10,cx=CLAMP(x+k,x+r,x+w-r); r_rrect(cx-r-1,y-r,2*r+2,2*r+2,r+1,ALLC,0x30000000); r_rrect(cx-r,y-r,2*r,2*r,r,ALLC,WHITE); hit(id,x-14,y-24,w+28,48,H_DRAG); }
 float slide_v(const struct ev*e,int x,int w){ return CLAMP((e->x-x)/(float)w,0,1); }
 void ui_switch(int x,int y,int on,int key){ r_rtext(x+48,y+20,16,on?th->accent:th->dim,on?T("开启","On"):T("关闭","Off"),48); }

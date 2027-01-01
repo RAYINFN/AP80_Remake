@@ -79,15 +79,37 @@ def exercise(request, run, vm, work):
     time.sleep(2)
     shot("playing", 2)
     tap(225, 454)
-    shot("mini")
+    mini = shot("mini")
+    request("k 115 1")
+    request("k 115 0")
+    time.sleep(.15)
+    # A horizontal swipe on the overlay must not change volume or open search.
+    for x in (36, 140, 260):
+        request(f"d {x} 56")
+        time.sleep(.05)
+    request("u")
+    time.sleep(.15)
+    volume = shot("volume")
+    assert volume.getpixel((30, 56))[0] > 180
+    assert volume.getpixel((270, 56))[0] < 100
+    assert not volume.crop((0, 26, 360, 34)).getbbox()
+    assert volume.getpixel((120, 56))[0] < 100
+    time.sleep(2)
+    assert shot("volume-hidden").crop((0, 26, 360, 70)) == mini.crop((0, 26, 360, 70))
     tap(315, 454)
     settings = shot("settings", 4)
+    for i in range(1, 7):
+        assert settings.getpixel((180, 38+53*i)) == (85, 85, 85)
     tap(140, 116)
     audio = shot("audio", 4)
     area = (0, 32, 350, 420)  # exclude the fading scrollbar
     assert audio.crop(area) != settings.crop(area)
     tap(40, 64)
     assert shot("audio-tap", 4).crop(area) == audio.crop(area)
+    tap(180, 298)
+    high = shot("gain-high", 4)
+    assert high.crop((265, 276, 340, 322)) != audio.crop((265, 276, 340, 322))
+    tap(180, 298)
     tap(45, 452)
     assert shot("returned", 4).crop(area) == settings.crop(area)
     tap(225, 454)
@@ -105,7 +127,8 @@ def exercise(request, run, vm, work):
     assert any(r > 190 and r > b+35 for r,g,b in storage.crop((28, 110, 332, 300)).getdata())
     tap(225, 454)
     tap(88, 342)
-    shot("files")
+    files = shot("files")
+    assert not files.crop((10, 290, 350, 370)).getbbox()
     tap(45, 452)
     before = shot("radio-disabled")
     tap(254, 342)

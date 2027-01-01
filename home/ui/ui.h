@@ -38,18 +38,18 @@ struct page{ const struct pclass*c; struct page*below; int a,b; void*d; struct s
 struct page*nav_open(const struct pclass*c,int a,int nav); void nav_back(void),nav_home(void); struct page*nav_top(void); struct page*nav_find(const struct pclass*c); int nav_moving(void); void nav_replace(const struct pclass*c,int a); void nav_drop(struct page*p);
 struct page*nav_has(const struct pclass*c);      /* only among the pages of the program in front */
 /* ---- controls ---- */
-enum{ HD_HOME,HD_BACK,HD_CLOSE };
+enum{ SETTING_X=28, MEDIA_X=24, SLIDER_X=118, SLIDER_W=168 };
 #define TOP 110                                   /* end of the head */
 #define ID_HEAD 0x7f00                            /* round button; head choices: +1... */
-void head(int kind,const char*title,const char*sub); int head_bar(int kind,int n,const char*const*s,int on,int menu);   /* title pill / pill with choices */
+void head(int x,const char*title,const char*sub); int head_bar(int n,const char*const*s,int on,int menu);
 void head_act(int id,int icon);                   /* round sign at the right end of the title */
 /* list of rows in cards */
-struct list{ int y,y0,card,n,first; }; extern struct list ls;
-enum{ R_CHEV=1,R_SW=2,R_ON=4,R_CHECK=8,R_OFF=16,R_TALL=32,R_RED=64,R_PLAIN=128 };
+struct list{ int y,y0,card,n,first,dividers; }; extern struct list ls;
+enum{ R_SW=2,R_ON=4,R_CHECK=8,R_OFF=16,R_TALL=32,R_RED=64,R_PLAIN=128 };
 void list_begin(struct page*p,int y1); void list_end(struct page*p); void list_gap(int h); void list_head(const char*s); void list_card(void),list_card_end(void);
-int  row(int id,int icon,u32 tint,const char*title,const char*sub,const char*val,int flags);     /* gives the y of the row, -1 when out of sight */
+int  row(int id,const char*title,const char*sub,const char*val,int flags);     /* gives the y of the row, -1 when out of sight */
 int  row_box(int id,int h,int flags);             /* an empty row of height h */
-int  row_slider(int id,int icon,float v,const char*val);
+int  row_slider(int id,const char*label,float v,const char*val);
 void ui_switch(int x,int y,int on,int key); void ui_check(int x,int y,int on); void ui_slider(int id,int x,int y,int w,float v,int thick); float slide_v(const struct ev*e,int x,int w);
 void ui_button(int id,int x,int y,int w,int h,const char*s,int kind);     /* 0 plain, 1 blue, 2 red */
 void ui_tile(int icon,int x,int y,int sz,u32 tint);                         /* sign on a coloured ground */

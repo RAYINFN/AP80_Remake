@@ -94,13 +94,13 @@ void player_mini(void){
  hit_owner(mini_event,0);
  mini();
 }
-static void lib_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,b->v==V_ALL||b->v==V_FAV||b->v==V_HIS); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(HD_BACK,vname(p->a),0); mini(); }
+static void lib_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,b->v==V_ALL||b->v==V_FAV||b->v==V_HIS); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,vname(p->a),0); mini(); }
 static int lib_ev(struct page*p,struct ev*e){
     if(e->id==ID_HEAD){ if(e->t==EV_TAP) nav_back(); return 1; }
     return p->d?row_ev(p,p->d,e):0;
 }
 static const struct pclass lib_page={"music",PF_ROOT,lib_open,lib_close,lib_draw,lib_ev,0};
-static void sub_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,1); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(HD_BACK,*b->name?b->name:T("未知","Unknown"),vname(b->v-V_SUB)); mini(); }
+static void sub_draw(struct page*p){ r_rect(0,0,360,480,th->bg); struct list_*b=p->d; if(!b) return; d_list(p,b,1); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(MEDIA_X,*b->name?b->name:T("未知","Unknown"),vname(b->v-V_SUB)); mini(); }
 static const struct pclass sub_page={"songs",0,0,lib_close,sub_draw,lib_ev,0};
 /* Library landing page and incremental search share the same song model. */
 enum { FIND=100, CANCEL, CLEAR, LIB_ITEM=200 };
