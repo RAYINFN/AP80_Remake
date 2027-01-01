@@ -5,7 +5,7 @@ import sys
 import tempfile
 
 root = Path(sys.argv[1]).resolve() / "back"
-if (root / "etc/ap80_profile").read_text().strip() not in ("phase5", "phase6", "phase7", "phase8", "phase9", "phase10"):
+if (root / "etc/ap80_profile").read_text().strip() not in ("phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11"):
     sys.exit("expected independent rootfs")
 
 with tempfile.TemporaryDirectory() as work:

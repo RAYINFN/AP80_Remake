@@ -1,6 +1,6 @@
-# AP80 独立根文件系统 4.2.1 测试版
+# AP80 独立根文件系统 4.2.2 测试版
 
-仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。系统和升级包的自定义版本均为 4.2.1，/etc/ap80_profile 为 phase10。
+仅用于初代 Hidizs AP80。构建从空目录开始，不解包旧 SYSTEM.UBI，不依赖任何实验固件、fw/system.zst 或旧 Buildroot 骨架。官方 2.3 包仅提供 UBOOT.BIN、UIMAGE.BIN、VERSION.TXT 和原包占位文件。升级描述使用 full_upgrade=yes，只列出原内核与新根文件系统。没有恢复分区。系统和升级包的自定义版本均为 4.2.2，/etc/ap80_profile 为 phase11。
 
 **未经实体机验证。** 原厂升级流程可能格式化内部存储。试机前请单独备份内部文件、播放列表和设置，确认有可用的恢复手段。不要仅依赖自动备份。上一版见 [4.2.0](../../firmware/releases/V4.2.0/)，[旧版记录](history.md)保留了先前的测试条件。
 
@@ -30,6 +30,24 @@ bash home/rootfs/test-failed-mount.sh /tmp/ap80-build /tmp/ap80-fault
 AP80_BT_DEPS 指向包含 ff、fdk、src 的目录。使用独立安装的交叉工具链时，AP80_SYSROOT 指向其含 usr/mipsel-linux-gnu 的根目录。SEVENZIP 和 FAKEROOT 可指定主机程序。JOBS 控制 BusyBox 并发编译数。镜像 UUID 和打包时间会影响最终哈希。
 
 pack.sh 用 fakeroot 记录 0:0 属主，生成 UBIFS 后重新提取整个 UPT，检查内核、U-Boot、分区校验值、文件内容、权限、属主及链接。test-failed-mount.sh 在独立副本中将 /data 挂载点替换为普通文件，只生成模拟器故障镜像，禁止用于升级。
+
+## 4.2.2 单核调度测试
+
+保留 4.2.1 的熄屏充电策略。官方内核、1008 MHz 默认频率和可选 1200 MHz 性能模式不变。没有新增线程。以下优先级由用户态请求，是否生效取决于内核支持与进程权限。
+
+- 本地和蓝牙 PCM 输出线程申请 SCHED_RR 20，失败时尝试 nice −12。
+- 曲目解码线程在缓冲低于 200 ms 时申请 nice −5，达到 500 ms 后恢复 −2。首次尚无有效采样率时使用 32768 帧门槛。96 kHz 及以上播放且缓冲曾填满时，按 16384 帧空位唤醒解码线程，其余仍按 8192 帧。暂停、跳转和换曲保留原唤醒逻辑。
+- 播放音乐、收音机、USB DAC 或蓝牙流期间，页面动画不再额外提高 6 级优先级。转场中途开始播放也会尝试恢复原优先级。
+
+在 home 下运行调度测试。BUILD 指向 system.sh 的构建目录。
+
+```sh
+mmcc -static -O2 bt5/t/priority.c -pthread -o /tmp/ap80-priority
+qemu-mipsel /tmp/ap80-priority
+python3 bt5/t/playback.py qemu-mipsel "$BUILD/back/usr/bin/apd"
+```
+
+96 kHz 模拟声卡播放 5 秒，QEMU 进程所有线程的自愿切换总数，4.2.1 三次为 709、705、709，4.2.2 为 472、470、471。另测 96 → 44.1 → 192 → 96 kHz 切歌及蓝牙 PCM。模拟结果不能推算真机 CPU 使用率、功耗或丢帧。实机对比应固定频率、曲目和蓝牙编码，检查播放连续性、界面帧耗时及各线程实际调度策略。
 
 ## 4.2.1 熄屏充电测试
 

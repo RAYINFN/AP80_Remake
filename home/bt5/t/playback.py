@@ -62,6 +62,12 @@ def test(player, client, server, playlist):
     time.sleep(5)
     print("threads including QEMU:", baseline, "voluntary switches:", switches(player.pid)-before)
     assert state()[2].split()[-1] == "0"
+    # Switch rates with the decode ring already full. The larger refill
+    # batch must never delay a new track or leave the decoder asleep.
+    for index, rate in ((1,44100),(2,192000),(0,96000)):
+        send(f"go {index} 0")
+        wait_for(lambda: state()[2].startswith(f"{rate} "))
+        assert threads()==baseline
     send("pause")
     wait_for(lambda: state()[1].startswith("2 "))
     send("resume")
@@ -91,12 +97,15 @@ if __name__ == "__main__":
         sys.exit("apd or Bluetooth socket/state already present")
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server, \
             socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
-        audio = Path(tmp)/"silence.wav"
-        with wave.open(str(audio), "wb") as wav:
-            wav.setparams((2, 2, 96000, 0, "NONE", "NONE"))
-            wav.writeframes(bytes(4*96000*16))
+        tracks = []
+        for rate in (96000,44100,192000):
+            audio = Path(tmp)/f"silence-{rate}.wav"
+            with wave.open(str(audio), "wb") as wav:
+                wav.setparams((2, 2, rate, 0, "NONE", "NONE"))
+                wav.writeframes(bytes(4*rate*16))
+            tracks.append(str(audio))
         playlist = Path(tmp)/"list"
-        playlist.write_text(str(audio)+"\n")
+        playlist.write_text("\n".join(tracks)+"\n")
         server.bind(str(pcm))
         try:
             server.listen()

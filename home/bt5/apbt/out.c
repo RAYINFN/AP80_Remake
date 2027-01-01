@@ -3,7 +3,7 @@
 #include "card.h"
 #include <errno.h>
 #include <pthread.h>
-#include <sched.h>
+#include "../audio_sched.h"
 #include <time.h>
 #include <unistd.h>
 #define L_VOL "Left Playback Volume"
@@ -123,7 +123,7 @@ static int read_block(int32_t in[][2],int32_t out[][2],int n,int running){
 
 static double now(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
 static volatile int rel; void out_free(void){ rel=1; pthread_mutex_lock(&mu); pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mu); }      /* the phone has gone: the card is free at once, the player may want it */
-static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; struct sched_param sp={.sched_priority=20}; pthread_setschedparam(pthread_self(),SCHED_RR,&sp); struct controls active={0}; int g=-1,rate=0,run=0; double avg=0,tn=0,acc=0,idle=0,integ=0,tgt=.2; int na=0,seenl=0; for(;;){
+static void*out_thr(void*x){ static int32_t in[1024][2],o[1100][2]; pcm_priority(); struct controls active={0}; int g=-1,rate=0,run=0; double avg=0,tn=0,acc=0,idle=0,integ=0,tgt=.2; int na=0,seenl=0; for(;;){
     pthread_mutex_lock(&mu); if(quit){ pthread_mutex_unlock(&mu); break; }
     if(g!=gen){ g=gen; rate=want; pthread_mutex_unlock(&mu); if(up){ vol(active.left+40,active.right+40); if(rate&&pset.rate!=rate){ vol(255,255); pcm_close(); up=0; } else { pcm_reset(); vol(active.left,active.right); } } run=0; hn=0; frac=0; ratio=1; integ=0; avg=0; idle=now(); continue; }
     int lv=(int)(wp-rp),need=rate/5; if(!rate||lv<(run?1:need)){ if(run&&!pcm_delay()){ run=0; dry++; idle=now(); } struct timespec ts; clock_gettime(CLOCK_REALTIME,&ts); ts.tv_nsec+=run?5000000:100000000; if(ts.tv_nsec>=1000000000){ ts.tv_sec++; ts.tv_nsec-=1000000000; } if(!run&&!up) pthread_cond_wait(&cv,&mu); else pthread_cond_timedwait(&cv,&mu,&ts); pthread_mutex_unlock(&mu); if(!run&&up&&(rel||now()-idle>5)){ vol(255,255); pcm_close(); up=0; } continue; }

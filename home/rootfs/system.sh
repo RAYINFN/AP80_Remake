@@ -73,6 +73,7 @@ install -m 755 ap80-watch root/usr/bin/ap80-watch
 bt="$repo/home/bt5"
 deps=$(realpath "${AP80_BT_DEPS:-$bt}")
 mkdir -p bt5/apbt
+cp "$bt/audio_sched.h" bt5/
 cp "$bt"/apbt/*.{c,h,sh} bt5/apbt/
 for name in ff fdk src; do ln -s "$deps/$name" bt5/; done
 for name in ldac ldacenc; do ln -s "$bt/$name" bt5/; done
