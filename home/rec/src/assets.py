@@ -8,6 +8,10 @@ T={ 'title':('恢复模式',26,B), 'v_sys':('系统版本',15,R),'v_bad':('系�
  'q_up':('应用更新',26,B),'q_up1':('将使用 SD 卡根目录中的',18,R),'q_up2':('update.upt 更新系统。',18,R),'q_up3':('更新期间请勿关机或拔出 SD 卡。',17,R),
  'q_rs':('恢复出厂设置',26,B),'q_rs1':('所有设置将被重置，内部存储中的',18,R),'q_rs2':('全部文件将被删除。',18,R),'q_rs3':('此操作无法撤销，请先备份数据。',17,R),
  'b_no':('取消',22,R),'b_yes':('开始更新',22,R),'b_wipe':('全部删除',22,R),'b_retry':('重试',18,R),'b_back':('返回',18,R),
+ 'q_logo':('更换开机画面',26,B),'q_stock':('恢复原厂开机画面',26,B),
+ 'q_stock1':('将第一屏恢复为原厂标志。',18,R),
+ 'q_logo2':('需要本机的 mtd1.bin 原始备份。',18,R),'q_logo3':('写入期间请勿关机或拔出 SD 卡。',17,R),
+ 'b_logo':('确认更换',22,R),'b_stock':('确认恢复',22,R),'e_logo':('操作未完成，请保留原始备份',18,R),
  'e_file':('SD 卡中没有 update.upt',18,R),'e_bad':('更新包已损坏或不适用于本机',18,R),'e_card':('SD 卡读取失败',18,R),'e_flash':('更新没有完成，请重试',18,R),'e_reset':('恢复出厂设置失败',18,R) }
 S=lambda b,w=2:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round">%s</svg>'%(w,b)
 import math

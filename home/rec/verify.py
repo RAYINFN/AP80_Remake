@@ -20,7 +20,7 @@ def unpack(path, stock=False):
     body = d[64:64+size]
     require(len(body) == size and zlib.crc32(body) == body_crc, 'Data CRC mismatch')
     if not stock:
-        require(d[32:64].rstrip(b'\0') == b'AP80-Recovery-2' and len(d) < 0x500000
+        require(d[32:64].rstrip(b'\0') == b'AP80-Recovery-3' and len(d) < 0x500000
                 and not d[64+size:].strip(b'\xff'), 'Unexpected recovery image or padding')
     k = gzip.decompress(body)
     offset = 0x515198
@@ -32,8 +32,10 @@ def unpack(path, stock=False):
     return k, archive, end
 
 if __name__ == '__main__':
+    require(len(sys.argv) in (2, 5), 'Expected IMAGE [STOCK RECOVERY LOGO_WRITER]')
     kernel, archive, end = unpack(sys.argv[1])
-    if len(sys.argv) == 4:
+    require(b'bin/logo-writer\0' in archive, 'Missing logo writer')
+    if len(sys.argv) == 5:
         original, _, old_end = unpack(sys.argv[2], stock=True)
         size_at = (old_end+3) & ~3
         require(original[:0x515198] == kernel[:0x515198] and
@@ -42,4 +44,5 @@ if __name__ == '__main__':
                 struct.unpack_from('<I',kernel,size_at)[0] == end-0x515198,
                 'Unexpected change outside recovery ramdisk')
         require(Path(sys.argv[3]).read_bytes() in archive, 'Missing recovery program')
+        require(Path(sys.argv[4]).read_bytes() in archive, 'Wrong logo writer')
     print('Recovery image verified')

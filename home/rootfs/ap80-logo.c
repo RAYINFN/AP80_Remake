@@ -1,5 +1,6 @@
-/* AP80 only. Explicit offline command, never run by init or the updater.
- * Require the user's complete, device-specific factory backup on every run. */
+/* Normal Linux only reads MTD. The writer is compiled exclusively into
+ * the recovery initramfs and runs after local confirmation. */
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,7 +13,10 @@
 #include "../ui/boot-logo.h"
 
 enum { SIZE = 0x280000, BLOCK = 0x20000, FRAME = 360*480*4 };
-static unsigned char backup[SIZE], live[SIZE], verify[BLOCK];
+static unsigned char backup[SIZE], live[SIZE];
+#ifdef AP80_RECOVERY_WRITER
+static unsigned char verify[BLOCK];
+#endif
 static unsigned int logo[360*480];
 
 static int read_at(int fd, void *out, int n, int pos){
@@ -50,21 +54,71 @@ static int partition(void){
     return ok;
 }
 
+static int fail(const char *msg){ fprintf(stderr,"%s\n",msg); return 1; }
+
+#ifdef AP80_RECOVERY_WRITER
 static int rewrite(int fd,int pos,const unsigned char *data){
     struct erase_info_user e={pos,BLOCK};
     int end=BLOCK;
     while(end>0 && data[end-1]==0xff) --end;
     end=(end+2047)&~2047;
-    if(ioctl(fd,MEMERASE,&e)<0 || lseek(fd,pos,SEEK_SET)!=pos) return -1;
-    if(end && write(fd,data,end)!=end) return -1;
-    return read_at(fd,verify,BLOCK,pos) || memcmp(verify,data,BLOCK);
+    if(ioctl(fd,MEMERASE,&e)<0){ perror("MEMERASE"); return -1; }
+    if(lseek(fd,pos,SEEK_SET)!=pos){ perror("seek"); return -1; }
+    if(end){
+        ssize_t written=write(fd,data,end);
+        if(written<0){ perror("NAND write"); return -1; }
+        if(written!=end){ fprintf(stderr,"Short write %ld/%d\n",(long)written,end); return -1; }
+    }
+    if(read_at(fd,verify,BLOCK,pos)) return fail("Block readback failed");
+    if(memcmp(verify,data,BLOCK)) return fail("Block verification failed");
+    return 0;
 }
+#else
+/* Never ask an older or unknown recovery to interpret our marker.
+ * The request is one-shot. Recovery deletes it before showing Cancel. */
+static int request(int restore){
+    unsigned char header[64];
+    int fd=open("/dev/mtd3",O_RDONLY);
+    if(fd<0 || read_at(fd,header,sizeof header,0) ||
+       memcmp(header,"\x27\x05\x19\x56",4) ||
+       memcmp(header+32,"AP80-Recovery-3",sizeof "AP80-Recovery-3"))
+        return fail("Requires AP80-Recovery-3. No request sent.");
+    close(fd);
+    const char *mark="/data/.recovery";
+    const char *action=restore?"logo-restore\n":"logo-install\n";
+    fd=open(mark,O_CREAT|O_EXCL|O_WRONLY,0600);
+    if(fd<0) return fail("Cannot create request or another recovery action is pending");
+    int ok=write(fd,action,13)==13 && fsync(fd)==0;
+    if(close(fd)<0) ok=0;
+    if(ok){
+        sync();
+        int reset=open("/proc/jz/reset/reset",O_WRONLY);
+        if(reset>=0){
+            if(write(reset,"recovery\n",9)==9){ close(reset); return 0; }
+            close(reset);
+        }
+    }
+    unlink(mark);
+    sync();
+    return fail("Could not request recovery");
+}
+#endif
 
-static int fail(const char *msg){ fprintf(stderr,"%s\n",msg); return 1; }
 int main(int argc,char **argv){
-    if(argc!=3 || (strcmp(argv[1],"check") && strcmp(argv[1],"install") && strcmp(argv[1],"restore")))
-        return fail("usage: ap80-logo check|install|restore /mnt/sd_0/mtd1.bin");
-    int check=!strcmp(argv[1],"check"), restore=!strcmp(argv[1],"restore");
+#ifdef AP80_RECOVERY_WRITER
+    if(argc!=3 || (strcmp(argv[1],"install") && strcmp(argv[1],"restore")) ||
+       strcmp(argv[2],"/sd/mtd1.bin")) return fail("Invalid recovery action");
+    int restore=!strcmp(argv[1],"restore");
+    const int mode=O_RDWR;
+#else
+    if(argc>1 && (!strcmp(argv[1],"install") || !strcmp(argv[1],"restore")))
+        return fail("Direct logo writes disabled. Use check, then request-install or request-restore for on-device confirmation.");
+    if(argc!=3 || (strcmp(argv[1],"check") && strcmp(argv[1],"request-install") &&
+       strcmp(argv[1],"request-restore")) || strcmp(argv[2],"/mnt/sd_0/mtd1.bin"))
+        return fail("usage: ap80-logo check|request-install|request-restore /mnt/sd_0/mtd1.bin");
+    int check=!strcmp(argv[1],"check"),restore=!strcmp(argv[1],"request-restore");
+    const int mode=O_RDONLY;
+#endif
     int src=open(argv[2],O_RDONLY);
     struct stat st;
     if(src<0 || fstat(src,&st) || !S_ISREG(st.st_mode) || st.st_size!=SIZE ||
@@ -72,7 +126,7 @@ int main(int argc,char **argv){
         return fail("Need the original 2.5 MiB AP80 logo backup");
     close(src);
     if(!partition()) return fail("Unexpected mtd1 name or size");
-    int fd=open("/dev/mtd1",check?O_RDONLY:O_RDWR);
+    int fd=open("/dev/mtd1",mode);
     struct mtd_info_user info;
     if(fd<0 || fstat(fd,&st) || !S_ISCHR(st.st_mode) || st.st_rdev!=makedev(90,2) ||
        flock(fd,LOCK_EX|LOCK_NB) || ioctl(fd,MEMGETINFO,&info)<0 ||
@@ -84,21 +138,44 @@ int main(int argc,char **argv){
         return fail("Read error or backup does not match device data");
     boot_logo(logo,0);
     int stock=!memcmp(live,backup,FRAME), custom=!memcmp(live,logo,FRAME);
-    if(!stock && !custom && !restore) return fail("Unrecognized logo, stopped");
+    if(!stock && !custom){
+        /* Only a partially completed operation with known, intact blocks can
+         * be restored. Never guess what an unknown or damaged block holds. */
+        if(!restore) return fail("Unrecognized logo, stopped");
+        for(int pos=0;pos<FRAME;pos+=BLOCK){
+            int n=FRAME-pos<BLOCK?FRAME-pos:BLOCK;
+            if(memcmp(live+pos,backup+pos,n) &&
+               memcmp(live+pos,(unsigned char *)logo+pos,n))
+                return fail("Unknown block contents. No writes.");
+        }
+    }
+    if((restore && stock) || (!restore && custom)){
+        puts(restore?"Original logo verified":"New logo verified");
+        return 0;
+    }
+#ifndef AP80_RECOVERY_WRITER
     if(check){ puts(stock?"Original logo verified":"New logo verified"); return 0; }
+    close(fd);
+    return request(restore);
+#else
+    if(!(info.flags & MTD_WRITEABLE)) return fail("Read-only MTD");
     if(!restore) memcpy(backup,logo,FRAME);
     for(int pos=0;pos<FRAME;pos+=BLOCK){
         if(!memcmp(live+pos,backup+pos,BLOCK)) continue;
         if(rewrite(fd,pos,backup+pos)){
-            fprintf(stderr,"Failed at 0x%x; attempting rollback\n",pos);
-            int failed=0;
-            for(int j=pos;j>=0;j-=BLOCK)
-                if(memcmp(live+j,backup+j,BLOCK) && rewrite(fd,j,live+j)) failed=1;
-            return fail(failed?"Rollback incomplete":"Previous blocks restored");
+            /* A refused erase must never cause another erase. Verify the
+             * entire preimage before saying anything about data loss. */
+            fprintf(stderr,"Stopped at 0x%x. No further erase attempted.\n",pos);
+            for(int j=0;j<SIZE;j+=BLOCK){
+                if(read_at(fd,verify,BLOCK,j)) return fail("Readback failed. State unknown.");
+                if(memcmp(verify,live+j,BLOCK)) return fail("Partition changed. Keep the original backup.");
+            }
+            return fail("Partition unchanged and verified");
         }
     }
     if(read_at(fd,live,SIZE,0) || memcmp(live,backup,SIZE))
         return fail("Final partition verification failed");
     puts(restore?"Original logo restored and verified":"New logo installed and verified");
     return 0;
+#endif
 }

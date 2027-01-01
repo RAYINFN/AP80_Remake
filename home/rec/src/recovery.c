@@ -34,7 +34,8 @@ static void box(int x,int y,int w,int h,u32 c){ for(int j=y;j<y+h;j++) if(j>=0&&
 static void img(const struct img*m,int x,int y,u32 c,int a){ for(int j=0;j<m->h;j++) if(y+j>=0&&y+j<H) for(int i=0;i<m->w;i++){ int k=m->a[j*m->w+i]; if(k&&x+i>=0&&x+i<W) cv[y+j][x+i]=mix(cv[y+j][x+i],c,(k+(k>>7))*a>>8); } }
 static void mid(const struct img*m,int cx,int cy,u32 c){ img(m,cx-m->w/2,cy-m->h/2,c,256); }
 /* ---- pages ---- */
-enum{ P_MENU,P_ASK,P_CARD,P_WORK,P_MSG }; enum{ A_OFF,A_BOOT,A_UP,A_RESET };
+enum{ P_MENU,P_ASK,P_CARD,P_WORK,P_MSG }; enum{ A_OFF,A_BOOT,A_UP,A_RESET,A_LOGO,A_STOCK };
+static int logo_action(int action){ return action==A_LOGO || action==A_STOCK; }
 static int page=-1,sel,ask,msg,btn,press=-1,job;
 enum { LEFT=12, TEXT_X=28, ROW_W=W-2*LEFT, RH=72, MENU_Y=68, ASK_Y=H-2*RH };
 #define C_SEL 0x363636
@@ -62,7 +63,8 @@ enum { MSG_Y=312 };
 static void d_btn(void){
     if(page==P_ASK){
         option(ASK_Y,0,btn,&b_no);
-        option(ASK_Y+RH,1,btn,ask==A_RESET?&b_wipe:&b_yes);
+        const struct img *action=ask==A_RESET?&b_wipe:ask==A_LOGO?&b_logo:ask==A_STOCK?&b_stock:&b_yes;
+        option(ASK_Y+RH,1,btn,action);
     }else{
         box(40,MSG_Y,280,1,C_LINE);
         for(int i=0;i<2;i++){
@@ -73,6 +75,19 @@ static void d_btn(void){
     }
 }
 static void d_ask(void){
+    if(logo_action(ask)){
+        heading(ask==A_LOGO?&q_logo:&q_stock);
+        int y=100;
+        if(ask==A_STOCK){
+            img(&q_stock1,TEXT_X,y,C_TXT,256);
+            y+=34;
+        }
+        img(&q_logo2,TEXT_X,y,C_TXT,256);
+        img(&q_logo3,TEXT_X,y+58,C_RED,256);
+        box(LEFT,ASK_Y,ROW_W,1,C_LINE);
+        d_btn();
+        return;
+    }
     int reset=ask==A_RESET;
     heading(reset?&q_rs:&q_up);
     img(reset?&q_rs1:&q_up1,TEXT_X,100,C_TXT,256);
@@ -86,7 +101,7 @@ static void d_msg(void){
     box(0,0,W,H,C_BG);
     box(24,96,312,288,C_CARD);
     mid(&i_warn,W/2,170,C_GOLD);
-    mid(T[msg],W/2,250,C_TXT);
+    mid(logo_action(job) && msg==E_FLASH ? &e_logo : T[msg],W/2,250,C_TXT);
     d_btn();
 }
 
@@ -117,16 +132,44 @@ static void draw(void){
     }
 }
 static u32 fa_t; static int fading;
-static void go(int p){ int first=page<0; memcpy(old,cv,sizeof cv); page=p; press=-1; if(p==P_ASK) btn=0; if(p==P_MSG) btn=1; if(p==P_CARD || p==P_WORK) filled=sd_prompt=0; pt=ms(); draw(); if(first) memset(old,0,sizeof old); fa_t=ms(); fading=1; }
+static void go(int p){ int first=page<0; memcpy(old,cv,sizeof cv); page=p; press=-1; if(p==P_ASK) btn=0; if(p==P_MSG) btn=!logo_action(job); if(p==P_CARD || p==P_WORK) filled=sd_prompt=0; pt=ms(); draw(); if(first) memset(old,0,sizeof old); fa_t=ms(); fading=1; }
 /* ---- the work goes on beside the picture ---- */
-static volatile int jr,jdone; static void*jmain(void*x){ (void)x; int r=job==A_UP?do_update():do_reset(); __sync_synchronize(); jr=r; __sync_synchronize(); jdone=1; return 0; }
+/* Only a confirmed, single-use maintenance request can reach this worker.
+ * Never send the logo through the generic whole-partition writer. */
+static int do_logo(void){
+    u32 size=0;
+    if(!sd_on || !exists(SD "/mtd1.bin")) return E_FLASH;
+    if(mtd_find("logo",&size)!=1 || size!=0x280000 ||
+       node("/sys/class/mtd/mtd1/dev","/dev/mtd1",CHR)) return E_FLASH;
+    pid_t child=fork();
+    if(child<0) return E_FLASH;
+    if(!child){
+        if(logf_>=0) dup2(logf_,2);
+        execl("/bin/logo-writer","logo-writer",job==A_LOGO?"install":"restore",
+              SD "/mtd1.bin",(char *)0);
+        _exit(127);
+    }
+    int status=0;
+    pid_t r;
+    do r=waitpid(child,&status,0); while(r<0 && errno==EINTR);
+    if(r!=child || !WIFEXITED(status) || WEXITSTATUS(status)){
+        say("logo operation failed, status %d",status);
+        return E_FLASH;
+    }
+    say("logo verified");
+    return OK;
+}
+static volatile int jr,jdone; static void*jmain(void*x){ (void)x; int r=logo_action(job)?do_logo():job==A_UP?do_update():do_reset(); __sync_synchronize(); jr=r; __sync_synchronize(); jdone=1; return 0; }
 static void start(int j){ ck_end(); job=j; jdone=0; w_done=0; w_all=1; pthread_t t; go(P_WORK); if(pthread_create(&t,0,jmain,0)) jmain(0); else pthread_detach(t); }
 static void leave(int off){ ck_end(); sync(); data_off(); sd_off(); sync(); if(getenv("REC_TEST")){ say(off?"power off":"restart"); exit(off?41:40); } syscall(NRC(88),0xfee1dead,672274793,off?0x4321fedc:0x01234567,0); nap(3000); syscall(NRC(88),0xfee1dead,672274793,0x01234567,0); for(;;) nap(1000); }
 static void savelog(void){ if(!sd_on) return; int f=xopen(SD "/recovery_log.txt",WR|CREAT|TRUNC,0644); if(f>=0){ wrall(f,logb,logn); close(f); sync(); } }
 static void unmark(void){ if(!touched&&data_mount()){ xunlink(MARK); data_off(); } }
 static void act(int a){ switch(a){ case A_OFF: case A_BOOT: leave(a==A_OFF); break; case A_UP: case A_RESET: ask=a; go(P_ASK); } }
-static void yes(int a){ if(a==A_RESET) start(a); else go(P_CARD); }
-static void choose(int b){ if(page==P_ASK){ if(b) yes(ask); else go(P_MENU); } else if(page==P_MSG){ if(b) yes(job); else { unmark(); go(P_MENU); ck_start(); } } }
+static void yes(int a){ if(a==A_RESET) start(a); else { job=a; go(P_CARD); } }
+static void choose(int b){ if(page==P_ASK){ if(b) yes(ask); else go(P_MENU); } else if(page==P_MSG){ if(b){
+        if(logo_action(job)){ ask=job; go(P_ASK); }
+        else yes(job);
+    }else { unmark(); go(P_MENU); ck_start(); } } }
 static void redraw_options(void){
     if(page==P_MENU){
         for(int i=0;i<4;i++) option(MENU_Y+i*RH,i,sel,labels[i]);
@@ -165,7 +208,27 @@ static void touch(void){ int x=ts.swap?ts.y:ts.x,y=ts.swap?ts.x:ts.y; if(fading&
  * apart) does not; when the wheel is turned on and on, there is a step every 220 ms. A turn the other way needs a pause before it. 1 = leave it out */
 static int wheel(int c,const struct input_event*e){ static unsigned last,took; static int dir; if(c!=105&&c!=106) return 0; const unsigned*q=(const unsigned*)e; unsigned t=q[0]||q[1]?q[0]*1000u+q[1]/1000:(unsigned)ms(); unsigned gap=t-last,since=t-took; last=t; if(dir){ if(gap<70&&since<220) return 1; if(c!=dir&&(gap<180&&since<450)) return 1; if(since<110) return 1; } dir=c; took=t; return 0; }
 static void input(void){ struct input_event e[32]; for(int i=0;i<nin;i++){ int n; while((n=read(in[i],e,sizeof e))>=16){ static int mt,pos; for(int k=0;k<n/16;k++){ int t=e[k].type,c=e[k].code,v=e[k].value; if(t==EV_KEY){ if(c==BTN_TOUCH){ ts.down=v!=0; if(!v) pos=0; } else if(v==1&&!wheel(c,e+k)) key(c); } else if(in[i]==ts.f&&t==EV_ABS){ if(c==0||c==0x35){ ts.x=v; pos=1; } if(c==1||c==0x36){ ts.y=v; pos=1; } if(c==0x39){ if(v<0) ts.down=0,pos=0; else pos=1; } } else if(in[i]==ts.f&&t==EV_SYN){ if(c==SYN_MT_REPORT){ mt=1; } else if(c==SYN_REPORT){ if(pos) ts.down=1; else if(mt) ts.down=0; mt=pos=0; touch(); } } } } } }
-static int ui(void){ logf_=xopen("/dev/console",WR,0); fb_init(); in_open(); char m[32]=""; if(data_mount()){ slurp(MARK,m,32); data_off(); } else say("internal storage not readable"); say("start: %s",m[0]?m:"menu"); sel=0; job=A_UP; if(!strncmp(m,"update",6)) go(P_CARD); else { go(P_MENU); ck_start(); }
+static int ui(void){
+    logf_=xopen("/dev/console",WR,0);
+    fb_init();
+    in_open();
+    char m[32]="";
+    sel=0;
+    job=A_UP;
+    if(data_mount()){
+        slurp(MARK,m,sizeof m);
+        if(!strcmp(m,"logo-install") || !strcmp(m,"logo-restore")){
+            if(!xunlink(MARK)){
+                sync();
+                job=!strcmp(m,"logo-install")?A_LOGO:A_STOCK;
+            }
+        }
+        data_off();
+    }else say("internal storage not readable");
+    say("start: %s",m[0]?m:"menu");
+    if(logo_action(job)){ ask=job; go(P_ASK); }
+    else if(!strncmp(m,"update",6)) go(P_CARD);
+    else { go(P_MENU); ck_start(); }
     u32 lc=0;
     for(;;){
         struct pollfd pf[8];
@@ -178,7 +241,7 @@ static int ui(void){ logf_=xopen("/dev/console",WR,0); fb_init(); in_open(); cha
         if(page==P_CARD && t-lc>300){
             lc=t;
             int r=sd_poll();
-            if(r>0){ start(A_UP); continue; }
+            if(r>0){ start(job); continue; }
             if(r<0 && t-pt>4000){ msg=E_CARD; go(P_MSG); continue; }
             if(!r && !sd_prompt && t-pt>1500){
                 sd_prompt=1;

@@ -45,6 +45,26 @@ int main(void){
     key(115); assert(btn==0);
     ts.y=ASK_Y+30; ts.down=1; touch(); ts.down=0; touch();
     assert(page==P_MENU);
+    for(int a=A_LOGO;a<=A_STOCK;a++){
+        ask=job=a;
+        go(P_ASK);
+        assert(btn==0);
+        snapshot(a==A_LOGO?"install.bgrx":"restore.bgrx");
+        choose(0);
+        assert(page==P_MENU);
+        go(P_ASK);
+        choose(1);
+        assert(page==P_CARD && job==a);
+        msg=E_FLASH;
+        go(P_MSG);
+        assert(btn==0);
+        choose(1);
+        assert(page==P_ASK && btn==0);
+        choose(0);
+        act(A_UP);
+        choose(1);
+        assert(page==P_CARD && job==A_UP);
+    }
     msg=E_BAD;
     go(P_MSG);
     snapshot("error.bgrx");
