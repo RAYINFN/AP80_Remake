@@ -147,7 +147,7 @@ def parse_log(text, devices):
     captures = []
     current = {}
     for line in text.splitlines():
-        if 'AP80 NAND ' not in line:
+        if 'AP80 NAND ' not in line and 'AP80 rootfs physical' not in line:
             continue
         fields = dict(re.findall(r'(\w+)=([\w?-]+)', line))
         if 'RDID_le' in fields:
@@ -158,14 +158,15 @@ def parse_log(text, devices):
         if 'key' in fields:
             key = bytes.fromhex(fields['key']).hex(':')
             current['profile'] = next((d for d in devices if d['id'] == key), None)
-            current['configuration'] = fields.get('B0')
+            if 'B0' in fields:
+                current['configuration'] = fields['B0']
         if 'row' in fields:
             current.setdefault('samples', []).append(fields)
         if 'payload' in fields:
             current['crc_match'] = fields['payload'] == fields.get('expected')
             for key in ('rows', 'corrected', 'unknown'):
                 current[key] = int(fields[key])
-        match = re.search(r'AP80 NAND (kernel|monitor) result=(-?\d+)', line)
+        match = re.search(r'AP80 NAND (kernel|monitor|root) result=(-?\d+)', line)
         if match:
             current.update(stage=match[1], result=int(match[2]))
             captures.append(current)
@@ -174,6 +175,14 @@ def parse_log(text, devices):
         captures.append(current)
     if captures:
         result['nand'] = captures
+    if 'ap80-root' in text or 'AP80 UBIFS' in text:
+        root = dict(mounted_read_only='AP80 UBIFS mounted read-only' in text,
+                    linuxrc_present='AP80 stock linuxrc entry present' in text,
+                    crc_errors=len(re.findall(r'UBIFS error[^\n]*bad CRC', text)))
+        pebs = re.search(r'good PEBs: (\d+), bad PEBs: (\d+), corrupted PEBs: (\d+)', text)
+        if pebs:
+            root.update(zip(('good_pebs', 'bad_pebs', 'corrupt_pebs'), map(int, pebs.groups())))
+        result['rootfs'] = root
     return result
 
 
@@ -204,6 +213,6 @@ if __name__ == '__main__':
         except (ValueError, KeyError) as error:
             parser.error(f'incomplete AP80 capture: {error}')
         if not decoded:
-            parser.error('no AP80 DDR or NAND records')
+            parser.error('no AP80 DDR, NAND or UBIFS records')
         result.update(decoded)
     print(json.dumps(result, indent=2))

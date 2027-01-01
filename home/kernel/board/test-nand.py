@@ -17,7 +17,19 @@ mock = r'''
 #include <zlib.h>
 typedef uint32_t u32;
 typedef uint8_t u8;
+#include <stdbool.h>
+#ifdef TEST_ROOT
+#define __init
+#define crc32_le(prev,p,n) (~crc32(~(prev),p,n))
+#define ROOT_SIZE 0x4000000U
+static int ap80_root_register(int (*fetch)(u32,u32*,bool), u32 oob)
+{
+    assert(oob == 64 || oob == 128);
+    return 0;
+}
+#else
 #define AP80_MONITOR
+#endif
 #define SFC_BASE 0x10000
 #define CPM_BASE 0x20000
 #define GPIO_BASE 0x30000
@@ -29,7 +41,7 @@ static u32 readl(void *);
 static void writel(u32, void *);
 '''
 tests = r'''
-static u32 regs[32], data[512], nwords, cursor, id, row, c0, b0;
+static u32 regs[32], data[544], nwords, cursor, id, row, c0, b0;
 static u8 image[WINDOW];
 static unsigned int reads, writes, changed, stalled, gated, corrupt, overrun;
 static u32 readl(void *ptr)
@@ -77,10 +89,26 @@ static void writel(u32 value, void *ptr)
         data[0] = addr == 0xb0 ? b0 : c0;
         break;
     case 0x13:
+#ifdef TEST_ROOT
+        if (root_mode) {
+            assert(width == 3 && !nwords && addr >= ROOT_ROW && addr < ROOT_ROW + ROOT_SIZE/NAND_PAGE);
+            row = addr;
+            break;
+        }
+#endif
         assert(width == 3 && !nwords && addr == KERNEL_ROW + row);
         row++;
         break;
     case 0x03:
+#ifdef TEST_ROOT
+        if (root_mode) {
+            assert(width == 3 && !addr && (nwords == 512 || nwords == 512 + root_chip->oob/4));
+            memset(data, 0xff, sizeof(data));
+            data[0] = row;
+            if (row == ROOT_ROW + 1) data[512] = 0xffffff00;
+            break;
+        }
+#endif
         assert(width == 3 && !addr && nwords == 512 && row && row <= WINDOW/NAND_PAGE);
         memcpy(data, image+(row-1)*NAND_PAGE, NAND_PAGE);
         if (corrupt == row) data[3] ^= 1;
@@ -130,6 +158,39 @@ int main(int argc, char **argv)
     assert(transfer(0x13, KERNEL_ROW-1, 3, NULL, 0) == -EINVAL && !writes);
     assert(transfer(0x13, KERNEL_ROW+WINDOW/NAND_PAGE, 3, NULL, 0) == -EINVAL && !writes);
     puts("Read-only bounds, CRC, ECC, FIFO, timeout and unknown ID tests passed");
+#ifdef TEST_ROOT
+    root_mode = true;
+    for (i = 0; i < 13; i++) {
+        const struct nand_part *p = &ap80_parts[i];
+        u32 buf[544];
+        u32 raw = 0xff | ((p->key >> 8) << 8) | ((p->key & 255) << 16);
+        if (p->key == 0xefaa) raw |= 0x21000000;
+        if (p->key == 0xb148 || p->key == 0xb248) raw = (raw & ~255U) | 0xc8;
+        reset(raw);
+        if (p->key == 0xc951 || p->key == 0xbf21) {
+            assert(register_root() == -EOPNOTSUPP);
+            continue;
+        }
+        assert(register_root() == 0 && p == root_chip);
+        assert(!root_read_page(0, buf, true) && buf[512] == 0xffffffff);
+        assert(!root_read_page(1, buf, true) && buf[512] == 0xffffff00);
+        assert(!root_read_page(32767, buf, false) && buf[0] == ROOT_ROW + 32767);
+        assert(root_read_page(32768, buf, false) == -ERANGE);
+        assert(transfer(0x13, KERNEL_ROW, 3, NULL, 0) == -EINVAL);
+        assert(transfer(0x13, ROOT_ROW-1, 3, NULL, 0) == -EINVAL);
+        assert(transfer(0x13, ROOT_ROW+32768, 3, NULL, 0) == -EINVAL);
+        c0 = p->ecc[7 & (strlen(p->ecc)-1)] == 'X' ? 0x70 : 0x20;
+        assert(root_read_page(0, buf, false) == -EBADMSG);
+        assert(!root_read_page(1, buf, true) && buf[512] == 0xffffff00);
+        if (p->key == 0xc8b1 || p->key == 0xb248) {
+            c0 = 0x30;
+            assert(root_read_page(0, buf, false) == -EIO);
+        }
+        b0 = 0;
+        assert(root_read_page(0, buf, false) == -EACCES);
+    }
+    puts("Rootfs: 11 gated profiles, 2 refusals, OOB, partition bounds and ECC failures passed");
+#endif
     return 0;
 }
 '''
@@ -143,7 +204,12 @@ with tempfile.TemporaryDirectory() as tmp:
         with stock.open('rb') as f:
             f.seek(53479424)
             image.write_bytes(f.read(2502902))
-    code = mock + driver[driver.index('#define NAND_PAGE'):driver.index('int misc_init_r')].rsplit('#ifdef AP80_MONITOR', 1)[0] + tests
+    reader = driver[driver.index('#define NAND_PAGE'):driver.index('int misc_init_r')].rsplit('#ifdef AP80_MONITOR', 1)[0]
+    root_reader = (here/'ubi/root.inc').read_text().replace('#include "ap80-ro.h"', '')
+    code = mock + reader + '\n#ifdef TEST_ROOT\n' + root_reader + '\n#endif\n' + tests
     subprocess.run(['cc', '-Wall', '-Werror', '-O2', '-I', root, '-x', 'c', '-', '-lz',
                     '-o', root/'test'], input=code, text=True, check=True)
     subprocess.run([root/'test', image], check=True)
+    subprocess.run(['cc', '-DTEST_ROOT', '-Wall', '-Werror', '-O2', '-I', root, '-x', 'c', '-', '-lz',
+                    '-o', root/'test-root'], input=code, text=True, check=True)
+    subprocess.run([root/'test-root', image], check=True)

@@ -56,3 +56,11 @@ a, b = storage['parse_log'](log, devices)['nand']
 assert a['crc_match'] and a['profile']['id'] == 'ef:aa' and a['RDID_le'] == 'ff:ef:aa:21'
 assert b == {'stage': 'kernel', 'result': -11}
 print('All NAND ID aliases and multi-stage serial capture checks passed')
+root = storage['parse_log']('''AP80 rootfs physical offset=16MiB size=64MiB key=efaa read-only
+AP80 NAND root result=0
+UBI: good PEBs: 510, bad PEBs: 2, corrupted PEBs: 0
+AP80 UBIFS mounted read-only
+UBIFS error (pid 1): ubifs_check_node: bad CRC''', devices)
+assert root['nand'][0]['stage'] == 'root'
+assert root['rootfs']['bad_pebs'] == 2 and root['rootfs']['mounted_read_only']
+assert root['rootfs']['crc_errors'] == 1

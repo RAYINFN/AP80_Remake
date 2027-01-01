@@ -106,11 +106,16 @@ def verify(out):
     check(symbols['_text'] == 0, 'load address')
     verify_nand(raw, symbols['ap80_parts'], BASE)
     check('ap80_nand_init' in symbols, 'NAND init')
+    check(symbols['__initcall_init_mtd6'] < symbols['__initcall_ap80_nand_init6s']
+          < symbols['__initcall_ubi_init7'], 'MTD, root and UBI initialization order')
+    check(['rootfs', 16 << 20, 64 << 20] in ref['partitions'], 'root bounds')
     table = symbols["ap80_program"]
     check(hashlib.sha256(raw[table:table+341*8]).hexdigest() ==
           "042e959290f97e3208026a85f866938a99892fa5d948e4e32571e8f6c0ab7ee0", "SSD2805")
     check("ap80_te_irq" in symbols, "PB19 IRQ")
     check("ap80_dma_te" in symbols and "ap80_dma_test" in symbols, "SLCD DMA")
+    for symbol in ("ap80_root_bad", "ap80_root_read", "root_read_page", "ubi_attach_mtd_dev", "ubifs_mount"):
+        check(symbol in symbols, symbol)
     for name in ['ap80_init', 'get_board_type', 'jz_uart2_device', 'ap80_keys_probe', 'ap80_key_irq', 'ap80_slcd_show',
                  'evdev_init', 'sysctl_ap80_wakeup']:
         check(name in symbols, name)

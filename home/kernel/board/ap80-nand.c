@@ -65,6 +65,28 @@ static const struct nand_part *decode_id(const u8 *id)
 	return match_id(key);
 }
 
+#define ROOT_ROW (0x1000000U / NAND_PAGE)
+#ifndef AP80_MONITOR
+static bool root_mode;
+#endif
+static int allowed_row(u32 row)
+{
+#ifndef AP80_MONITOR
+	if (root_mode)
+		return row >= ROOT_ROW && row < ROOT_ROW + 0x4000000U / NAND_PAGE;
+#endif
+	return row >= KERNEL_ROW && row < KERNEL_ROW + WINDOW / NAND_PAGE;
+}
+
+static int allowed_length(u32 bytes)
+{
+#ifndef AP80_MONITOR
+	if (root_mode && (bytes == NAND_PAGE + 64 || bytes == NAND_PAGE + 128))
+		return 1;
+#endif
+	return bytes == NAND_PAGE;
+}
+
 static int transfer(u8 opcode, u32 addr, unsigned int width, u32 *dest, u32 bytes)
 {
 	u32 status, conf, i, count, remaining = (bytes + 3) / 4;
@@ -74,9 +96,8 @@ static int transfer(u8 opcode, u32 addr, unsigned int width, u32 *dest, u32 byte
 	/* No arbitrary command, write phase, feature change, erase or reset. */
 	if (!((opcode == 0x9f && width <= 1 && !addr && bytes == 4) ||
 	      (opcode == 0x0f && width == 1 && (addr == 0xc0 || addr == 0xb0) && bytes == 1) ||
-	      (opcode == 0x13 && width == 3 && !bytes && addr >= KERNEL_ROW &&
-	       addr < KERNEL_ROW + WINDOW / NAND_PAGE) ||
-	      (opcode == 0x03 && width == 3 && !addr && bytes == NAND_PAGE)))
+	      (opcode == 0x13 && width == 3 && !bytes && allowed_row(addr)) ||
+	      (opcode == 0x03 && width == 3 && !addr && allowed_length(bytes))))
 		return -EINVAL;
 	if ((bytes && !dest) || (rd(0x68) & 0x60))
 		return -EBUSY;
@@ -239,12 +260,11 @@ static int check_image(const struct nand_part *part)
 	return crc == expected ? 0 : -EBADMSG;
 }
 
-static int ap80_nand_verify(void)
+static const u32 saved_regs[] = {0x70, 0, 0x14, 0x30, 0x2c, 0x48};
+
+static int sfc_acquire(u32 *saved)
 {
-	static const u32 regs[] = {0x70, 0, 0x14, 0x30, 0x2c, 0x48};
-	u32 saved[ARRAY_SIZE(regs)];
-	const struct nand_part *part;
-	int ret, i;
+	int i;
 
 	if ((readl(REG(CPM_BASE, 0x20)) & 4) || (readl(REG(CPM_BASE, 0x74)) & (3U << 27)))
 		return -EAGAIN;
@@ -253,12 +273,16 @@ static int ap80_nand_verify(void)
 		return -ENODEV;
 	if ((rd(0x68) & 0x7f0060) || (rd(4) & (1U << 15)) || (rd(0x70) & 31) != 31)
 		return -EBUSY;
-	for (i = 0; i < ARRAY_SIZE(regs); i++)
-		saved[i] = rd(regs[i]);
+	for (i = 0; i < ARRAY_SIZE(saved_regs); i++)
+		saved[i] = rd(saved_regs[i]);
 	wr(0x70, 31);
-	ret = read_id(&part);
-	if (!ret)
-		ret = check_image(part);
+	return 0;
+}
+
+static int sfc_release(u32 *saved, int ret)
+{
+	int i;
+
 	if (rd(0x68) & 0x60) {
 		wr(0x64, 2);
 		for (i = 0; i < 500 && (rd(0x68) & 0x60); i++)
@@ -268,9 +292,24 @@ static int ap80_nand_verify(void)
 	}
 	wr(0x64, 4);
 	wr(0x6c, 31);
-	for (i = ARRAY_SIZE(regs) - 1; i >= 0; i--)
-		wr(regs[i], saved[i]);
+	for (i = ARRAY_SIZE(saved_regs) - 1; i >= 0; i--)
+		wr(saved_regs[i], saved[i]);
 	return ret;
+}
+
+static int ap80_nand_verify(void)
+{
+	u32 saved[ARRAY_SIZE(saved_regs)];
+	const struct nand_part *part;
+	int ret;
+
+	ret = sfc_acquire(saved);
+	if (ret)
+		return ret;
+	ret = read_id(&part);
+	if (!ret)
+		ret = check_image(part);
+	return sfc_release(saved, ret);
 }
 
 #ifdef AP80_MONITOR
@@ -281,10 +320,12 @@ int misc_init_r(void)
 	return 0; /* The independent RAM kernel remains the only boot source. */
 }
 #else
+#include "root.inc"
 static bool __initdata verify_nand;
 static int __init select_nand_test(char *value)
 {
 	verify_nand = !strcmp(value, "verify");
+	root_mode = !strcmp(value, "root");
 	return 1;
 }
 __setup("ap80_nand=", select_nand_test);
@@ -293,11 +334,16 @@ static int __init ap80_nand_init(void)
 {
 	int ret;
 
+	if (root_mode) {
+		ret = register_root();
+		report("AP80 NAND root result=%d\n", ret);
+		return ret;
+	}
 	if (!verify_nand)
 		return 0;
 	ret = ap80_nand_verify();
 	report("AP80 NAND kernel result=%d\n", ret);
 	return ret;
 }
-late_initcall(ap80_nand_init);
+device_initcall_sync(ap80_nand_init);
 #endif

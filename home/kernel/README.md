@@ -190,3 +190,26 @@ python3 kernel/board/storage.py --log serial.txt
 ```
 
 test-nand.py 使用模拟控制器运行驱动中的实际 C 函数，将用户提供的 2.3 内核镜像放在模拟 NAND 的对应位置。每种配置读取 1223 页，另测 ID 不稳定、超时、FIFO 错误、ECC 禁用、不可纠正错误、地址越界、非法命令及头部和内容损坏。测试不能验证实际接线、SFC 时序或不同芯片的电气特性。
+
+## 第七阶段 · rootfs 分区只读 MTD、UBI 与 UBIFS
+
+**此包只用于 RAM 实验，禁止刷入。** 新增的 root 引导器通过 ap80_nand=root 和 ubi.mtd=ap80-root 选择此路径。内核包含通用 MTD、UBI、UBIFS、LZO 和 zlib。默认 off 和显示测试模式不注册 AP80 闪存设备。monitor 和 kernel 仍只核对第六阶段的 uImage 窗口。root 模式只暴露原厂 Linux 分区表中的 rootfs，物理范围为 [16 MiB, 80 MiB)。核实实机布局、时钟和总线交接前不要在设备上启用。
+
+- 以 2048 字节为单位读取，分区共 512 个 128 KiB 擦除块。对每块前两页检查 OOB 首字节，任意非 FF 标记均按坏块处理。该策略需在各实物型号上核对。缓存已成功检查的结果，传输错误不缓存。驱动不压缩物理偏移，由 UBI 管理逻辑块映射。没有擦除、编程、写 OOB 或标坏回调。
+- C9:51 和 BF:21 保留 ID 识别，因缺少可靠的 ECC 规则，拒绝注册 MTD。其他 11 项仍需通过前级时钟、引脚、总线空闲、ECC 启用及非 OTP 检查。数据页遇到未知 ECC 编码或不可纠正错误即返回失败。已纠正计数按页统计，不能当作精确翻转位数。
+- 内核初始化顺序为 MTD 核心、AP80 分区注册、UBI 挂接。诊断程序使用 chk_data_crc、只读、禁止执行、禁止设备节点、禁止提权选项将 ubi0:rootfs 挂在 /stock，核验只读标志并检查 linuxrc 目录项。PID 1 保留在内存盘，不执行原系统程序。AP80 NAND root result=0 只表示 MTD 注册成功，挂载结果另见 AP80 UBIFS mounted read-only。CRC 检查在读取相应数据时触发。
+- 实验内核依赖前级已初始化、独占交出的 SFC，若时钟已关闭会返回错误。只读启动不恢复坏块表或修复损坏卷。没有连接实机验证 NAND 时序、OOB、电源管理及实际 rootfs 内容。
+
+在 home 下复现，需要第六阶段的工具、mkfs.ubifs、ubinize 和 qemu-system-mipsel。
+
+```sh
+python3 kernel/board/test-mtd.py
+python3 kernel/board/test-nand.py
+bash kernel/board/build.sh /tmp/ap80-board7
+NAND_TEST=root bash kernel/uboot/build.sh /tmp/ap80-boot7-root
+python3 kernel/uboot/pair.py /tmp/ap80-board7 /tmp/ap80-boot7-root
+bash kernel/board/ubi/malta.sh /tmp/ap80-test7
+python3 kernel/board/storage.py --log /tmp/ap80-test7/malta/root.log
+```
+
+Malta 测试使用同一个 MTD 适配层和 SDK 文件系统栈。底层由模拟 NAND 提供 64 MiB 分区，PEB 1 第二页和 PEB 3 第一页带坏块标记。测试卷使用自建的小型文件系统。正常测试检查 510 个好块、2 个坏块、读取标记文件和只写打开返回 EROFS。反例仅在独立的模拟器 ELF 副本中破坏一个数据字节，要求 UBIFS 报 CRC 错误且不出现通过标记。Malta 没有 AP80 屏幕与按键，日志中相关节点缺失符合预期。
