@@ -50,3 +50,29 @@ diff -u kernel/board/stock.json /tmp/ap80-stock.json
 - 校验脚本用 SHA256 锁定两个原厂文件，再从解压的内核读取表格。stock.json 中 buttons 对应 SDK 的 gpio_keys_button 字段顺序，mux 为名称、端口编号、功能、掩码，i2c 为名称、十六进制地址、IRQ。display 为名称、刷新率字段、宽、高、像素时钟周期（ps）。刷新率字段为 0，不能据此推断实际帧率。两种触控设备的登记信息不能确定实机型号。
 - partitions 为名称、起点、长度（字节），末项长度 0 保留原值。默认 U-Boot 从 3 MiB 偏移读 4 MiB，内核分区为 6 MiB。还需核对实机启动日志、/proc/cmdline、/proc/meminfo 和 /proc/mtd。默认 mem=32M 不能确定实际物理容量。不要依据默认值修改内存或分区。
 - 构建结束时自动对比链接产物中的四条按键记录及唯一的 UART2 复用项，同时验证 CFS 默认值和内置诊断程序。Malta 没有 AP80 外设，该配置下 devtmpfs 和 event0 缺失属预期。验证实机串口、时钟和内存后，再逐项接入供电、显示、触控、音频与存储。
+
+## 第三阶段 · 按键驱动、SLCD 诊断与 U-Boot RAM 版
+
+**仅供实验，不可刷入。** 原厂 2.3 只有编译后的内核和 U-Boot，提取方法见 board/verify.py。新代码基于上文的君正内核和 [U-Boot 2013.07 源码](https://github.com/Ingenic-community/uboot-xburst/tree/1060b5162e231fc795d18e481a82536922ed9d82)。官方 UBOOT.BIN 的板名字符串为 n3pro，含 DDR 64M 参数切换提示，不能只凭默认 bootargs 判断内存。
+
+### 驱动依据和限制
+
+- [X1000/E 数据手册](https://github.com/Ingenic-community/datasheets/blob/91be0d800c0626618443f64c16fec36038445456/X/X1000_DS.pdf) 的型号表区分 X1000 的 32 MB 与 X1000E 的 64 MB LPDDR。引脚表列出了 PB9、PB10、PB28、PB31 及 SLCD 引脚。PB28 兼作 BOOT_SEL0，驱动仅在 Linux 启动后配置输入。
+- board/ap80-keys.c 替换 gpio-keys。复用官方 4 条记录及其零消抖设置，在片上 GPIO 双边沿中断中直接上报 EV_KEY，无独立线程或轮询。双边沿由 SDK 的 GPIO 中断控制器模拟。需实测机械抖动和快速连按。当前禁用挂起，PB31 唤醒标记仅作记录。
+- [X1000/E 编程手册 2016-12-26](https://github.com/Ingenic-community/datasheets/blob/91be0d800c0626618443f64c16fec36038445456/X/X1000_PM_20161226.pdf) 第 4 章及 CLKGR、LPCDR 寄存器表用于 board/ap80-slcd.c。诊断程序读 /proc/ap80_slcd，在 CLKGR[23] 或 LPCDR[26] 置位时跳过 LCDC。其余情况下只读取控制器状态，不清中断。MCTRL[8] 为 NOT_USE_TE，取反后显示为 te_wait。官方 SLCD 的 B 组掩码 0x160000 不含 PB19，无法确认实际接线。EOF 和 BUSY 快照不能计算 FPS 或吞吐率。尚无面板上电、复位、DMA 提交或 framebuffer 接管功能。
+
+### 裁剪与复现
+
+在 home 下运行。依赖同上，U-Boot 归档可用 UBOOT_ARCHIVE 指定绝对路径。
+
+```sh
+python3 kernel/board/test-drivers.py
+bash kernel/board/build.sh /tmp/ap80-board3
+bash kernel/uboot/build.sh /tmp/ap80-boot3
+python3 kernel/uboot/pair.py /tmp/ap80-board3 /tmp/ap80-boot3
+bash kernel/board/smoke.sh /tmp/ap80-board3 /tmp/ap80-kernel-run/malta
+```
+
+- ap80-ram-stage2.bin 仅含 U-Boot proper，依赖前级已初始化 DRAM、时钟、引脚和 UART2。无 SPL、DDR 训练、PLL 重设、NAND、MMC、USB、网络、LCD 初始化或持久化环境。没有读取固件分区或恢复镜像的路径，不能替换原厂引导器。
+- 实验规划限定低 32 MiB。链接入口 0x80100000，U-Boot 先搬移至高端，bootm 预期 RAM 0x80600000 已有 ap80-lab.uImage，解压目标 0x80010000 覆盖原始引导器位置。打包脚本从 ELF 提取新入口，检查压缩输入与内核范围、校验和及解压结果。尚未确认前级驻留区、屏幕缓冲区、缓存一致性和搬移过程。不要在未知内存布局下直接加载。
+- 模拟测试只覆盖 C 函数逻辑及 Malta 上的诊断程序。Malta 缺少 /proc/ap80_slcd 和按键设备。构建时旧链接脚本仍有 RWX 段警告。上板前应核对原厂串口启动日志、实际内存保留范围及可用恢复途径。

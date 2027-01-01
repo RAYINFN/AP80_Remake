@@ -24,7 +24,7 @@ static struct gpio_keys_platform_data keys = {
 };
 
 static struct platform_device key_device = {
-	.name = "gpio-keys",
+	.name = "ap80-keys",
 	.id = -1,
 	.dev.platform_data = &keys,
 };

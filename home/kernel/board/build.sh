@@ -19,10 +19,10 @@ LIST
 make O="$obj" KCONFIG_ALLCONFIG="$here/board/ap80.config" allnoconfig
 scripts/config --file "$obj/.config" --set-str INITRAMFS_SOURCE "$out/init.list"
 make O="$obj" olddefconfig
-for flag in PRODUCT_X1000_AP80 PREEMPT KEYBOARD_GPIO SERIAL_JZ47XX_CONSOLE SERIAL_JZ47XX_UART2_PC INPUT_EVDEV PROC_SYSCTL DEVTMPFS AP80_CFS_WAKEUP; do
+for flag in PRODUCT_X1000_AP80 PREEMPT SERIAL_JZ47XX_CONSOLE SERIAL_JZ47XX_UART2_PC INPUT_EVDEV PROC_SYSCTL DEVTMPFS AP80_CFS_WAKEUP; do
     grep -qx "CONFIG_$flag=y" "$obj/.config" || { echo "Missing $flag"; exit 1; }
 done
-if grep -E '^CONFIG_(MTD|MMC|SUSPEND|USB_SUPPORT|CMDLINE_BOOL|PRODUCT_X1000_PHOENIX)=y' "$obj/.config"; then
+if grep -E '^CONFIG_(KEYBOARD_GPIO|MTD|MMC|SUSPEND|USB_SUPPORT|CMDLINE_BOOL|PRODUCT_X1000_PHOENIX)=y' "$obj/.config"; then
     exit 1
 fi
 make -j"$jobs" O="$obj" vmlinux

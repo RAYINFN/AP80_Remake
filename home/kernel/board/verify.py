@@ -79,7 +79,7 @@ def verify(out):
         addr, _, name = line.split()[:3]
         symbols[name] = int(addr, 16) - BASE
     check(symbols['_text'] == 0, 'load address')
-    for name in ['ap80_init', 'get_board_type', 'jz_uart2_device', 'gpio_keys_probe',
+    for name in ['ap80_init', 'get_board_type', 'jz_uart2_device', 'ap80_keys_probe', 'ap80_key_irq', 'ap80_slcd_show',
                  'evdev_init', 'sysctl_ap80_wakeup']:
         check(name in symbols, name)
     check(struct.unpack_from('<II', raw, symbols['keys']) ==

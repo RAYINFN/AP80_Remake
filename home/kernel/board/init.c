@@ -35,6 +35,7 @@ int main(void)
 		perror("proc");
 	show("/proc/version", 1);
 	show("/proc/meminfo", 1);
+	show("/proc/ap80_slcd", 0);
 	show("/proc/bus/input/devices", 0);
 	if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL))
 		perror("devtmpfs");

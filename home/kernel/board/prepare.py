@@ -30,8 +30,9 @@ with (chip/'Makefile').open('a') as f:
     f.write('\nobj-$(CONFIG_PRODUCT_X1000_AP80) += ap80/\n')
 board = chip/'ap80'
 board.mkdir()
-(board/'Makefile').write_text('obj-y += ap80.o\n')
-shutil.copyfile(here/'ap80.c', board/'ap80.c')
+(board/'Makefile').write_text('obj-y += ap80.o ap80-keys.o ap80-slcd.o\n')
+for name in ("ap80.c", "ap80-keys.c", "ap80-slcd.c"):
+    shutil.copyfile(here/name, board/name)
 # Stock mux table specifies PC31 function 1, without the SDK pull flag.
 replace(soc/'common/platform.c', '\tUART2_PORTC,', '''#ifdef CONFIG_PRODUCT_X1000_AP80
 	{ .name = "uart2-pc", .port = GPIO_PORT_C,
