@@ -74,6 +74,11 @@ def exercise(request, run, vm, work):
     assert grid.crop(player_icon).convert("L").getextrema()[1] == 98
     tap(135, 454)
     assert shot("disabled-tap").crop((0, 26, 360, 480)) == grid.crop((0, 26, 360, 480))
+    tap(95, 270)
+    playlists = shot("empty-playlists")
+    assert playlists.crop((100, 26, 260, 80)).getbbox()  # New playlist
+    assert not playlists.crop((12, 80, 348, 386)).getbbox()
+    tap(45, 454)
     art_area = (76, 42, 284, 250)
     def check_note(im):
         pixels = list(im.crop(art_area).getdata())
@@ -198,6 +203,26 @@ def exercise(request, run, vm, work):
             tap(135, 454)
             assert shot("paused-player", 2).crop(art_area) == playing.crop(art_area)
             tap(225, 454)
+    # While paused, keep the divider and the exact file-list viewport.
+    tap(88, 342)
+    files_playing = shot("files-playing")
+    assert files_playing.crop(strip).getbbox()
+    assert files_playing.getpixel((180, 386)) == (85, 85, 85)
+    for name in ("files-paused", "files-resumed"):
+        request("k 164 1")
+        request("k 164 0")
+        time.sleep(.8)
+        current = shot(name)
+        assert current.getpixel((180, 386)) == (85, 85, 85)
+        assert current.crop(library_area) == files_playing.crop(library_area)
+        assert bool(current.crop(strip).getbbox()) == (name == "files-resumed")
+        if name == "files-paused":
+            tap(180, 404)
+            assert shot("files-paused-tap").crop((0, 26, 360, 428)) == current.crop((0, 26, 360, 428))
+            tap(45, 454)
+            tap(88, 342)
+            assert not shot("files-enter-paused").crop(strip).getbbox()
+    tap(45, 454)
     request("k 115 1")
     request("k 115 0")
     time.sleep(.15)
