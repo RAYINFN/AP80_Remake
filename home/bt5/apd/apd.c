@@ -6,7 +6,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
-#include <sched.h>
+#include "../audio_sched.h"
 #include <signal.h>
 #include <stdarg.h>
 #include <sys/ioctl.h>
@@ -78,13 +78,13 @@ static int jump,jtrack,gen,eof,quit,paused,done,bad,ended,src,busy_src; static d
 static struct seg cur; static u64 cur_n; static int pend; static int dry,serial; static char curp[1100];
 static int back(void){ int r=cur.rate; return r>96000?65536:r>48000?32768:16384; }
 static int words_put(const char*w){ static int n; if(!*w) return 0; n++; char p[40]; snprintf(p,40,"/tmp/apd.lrc.%d",n&3); FILE*f=fopen(p,"w"); if(!f) return 0; fputs(w,f); fclose(f); return n; }
-/* Once full, refill four decoder blocks together. Commands and segment
+/* Once full, refill several decoder blocks together. Commands and segment
  * changes can still wake the decoder immediately. All access under mu. */
 static int waiting_space;
 static int rgm;
 static void*dec_thr(void*x){
     /* Stay below PCM output, ahead of background work. */
-    setpriority(PRIO_PROCESS,0,-2);
+    int requested=0;
     static int32_t t[2*2048]; static struct item it,o; struct dec*d=0; int k=0,bads=0; double pos=0; i64 left=-1; for(;;){
     pthread_mutex_lock(&mu); for(;;){ if(quit){ pthread_mutex_unlock(&mu); dec_close(d); return 0; }
         if(jump){ jump=0; k=jtrack; pos=jpos; wp=rp=0; sw=sr=0; gen++; eof=0; bads=0; dec_close(d); d=0; o.p[0]=0; pthread_cond_broadcast(&cv); }
@@ -95,7 +95,13 @@ static void*dec_thr(void*x){
             waiting_space=0;
             continue;
         } if(!d) item(k,&it); break; }
+    int target=decoder_nice((unsigned)(wp-rp),cur.rate,requested);
     pthread_mutex_unlock(&mu);
+    /* Keep scheduler calls outside the PCM lock, even on failure. */
+    if(target!=requested){
+        setpriority(PRIO_PROCESS,0,target);
+        requested=target;
+    }
     if(!d){ const char*e; d=dec_open(it.p,&e); const struct decinfo*i=d?dec_info(d):0; if(d&&(i->rate>192000||i->rate<8000)){ dec_close(d); d=0; e="采样率不支持"; }
         if(!d){ say("跳过 %s：%s\n",base(it.p),e); usleep(20000); pthread_mutex_lock(&mu); bad++; pos=0; if(!jump) k=++bads>=(nf<60?nf:60)?-1:mode==M_ONE?-1:next_of(k,1); pthread_mutex_unlock(&mu); wake(); continue; }
         double a=it.a/1000.; left=it.b>it.a?(i64)((it.b-it.a)/1000.*i->rate):-1; if(a+pos>0&&dec_seek(d,(i64)((a+pos)*i->rate))){ pos=0; dec_seek(d,(i64)(a*i->rate)); } if(left>=0&&pos>0) left-=(i64)(pos*i->rate); struct seg s={0,k,i->rate,i->src,i->bits,dec_br(d),0,pos,it.b>it.a?(it.b-it.a)/1000.:i->frames?(double)i->frames/i->rate-a:0,1,""}; snprintf(s.kind,16,"%.15s",i->kind); s.lrc=words_put(dec_words(d)); float g=dec_gain(d,rgm==2?2:1); s.gain=g;
@@ -155,7 +161,7 @@ static volatile int us_rate,us_bits; static void usb(void){ int f=open("/dev/uac
 static void rewind_(int d){ if((u64)d>cur_n) d=(int)cur_n; if(d>back()) d=back(); if((u64)d>rp) d=(int)rp; rp-=d; cur_n-=d; }
 /* what has been handed over but not been heard goes back; the output is empty afterwards */
 static void take_back(int ms){ if(!is_up) return; if(!snk_bt) fade(0,ms); int d=snk_bt?0:pcm_delay(); if(!snk_bt) pcm_reset(); else { close(bt); bt=-1; is_up=0; } pthread_mutex_lock(&mu); rewind_(d); pthread_mutex_unlock(&mu); }
-static void*out_thr(void*x){ static int32_t t[2*4096]; int g=-1,first=1,hold=0,quiet=0; struct sched_param sp={.sched_priority=20}; pthread_setschedparam(pthread_self(),SCHED_RR,&sp); for(;;){ struct seg s; int news=0,n=0; u64 left=0;
+static void*out_thr(void*x){ static int32_t t[2*4096]; int g=-1,first=1,hold=0,quiet=0; pcm_priority(); for(;;){ struct seg s; int news=0,n=0; u64 left=0;
     if(src!=S_MUSIC&&!quit){ if(is_up){ take_back(40); snk_close(0); } quiet=1; busy_src=src; wake(); if(src==S_RADIO) radio(); else if(src==S_USB) usb(); else { pthread_mutex_lock(&mu); while(src==S_NONE&&!quit) pthread_cond_wait(&cv,&mu); pthread_mutex_unlock(&mu); } continue; } busy_src=0;
     if(is_up&&snk_bt!=to_bt){ if(!paused&&!hold) take_back(40); snk_close(0); quiet=1; }
     pthread_mutex_lock(&mu); if(quit){ pthread_mutex_unlock(&mu); if(is_up){ if(!snk_bt&&!hold) fade(0,80); snk_close(0); } return 0; }
@@ -169,7 +175,7 @@ static void*out_thr(void*x){ static int32_t t[2*4096]; int g=-1,first=1,hold=0,q
     if(news){ first=0; if(is_up&&snk_rate!=s.rate){ if(!snk_bt) pcm_flush(); } pthread_mutex_lock(&mu); cur=s; cur_n=0; pend=0; serial++; struct item it; item(s.track,&it); strcpy(curp,it.p); pthread_mutex_unlock(&mu); float r=1; if(rgm&&s.gain!=0) r=powf(10,s.gain/20); rgain=r; wake(); }
     if(!is_up||snk_rate!=s.rate){ int r=snk_open(s.rate,0,!soft); if(r<0){ static double lt; if(now()-lt>5){ lt=now(); say("打不开输出（%s）：%s\n",to_bt?"蓝牙":"声卡",strerror(-r)); } pthread_mutex_lock(&mu); wait_ms(300); pthread_mutex_unlock(&mu); continue; } quiet=0; if(soft&&!news) ramp=rampn=s.rate/3; } else if(quiet){ quiet=0; if(!snk_bt) vol(vl,vr); ramp=rampn=soft?s.rate/3:s.rate/50; }
     pthread_mutex_lock(&mu); if(gen!=g||jump||rp+n>wp){ pthread_mutex_unlock(&mu); continue; } u32 o=rp&(RING-1),a=RING-o<(u32)n?RING-o:(u32)n; memcpy(t,ring+2*o,a*8); memcpy(t+2*a,ring,(n-a)*8); rp+=n; cur_n+=n;
-    if(waiting_space&&RING-back()-(i64)(wp-rp)>=4*2048)
+    if(waiting_space&&RING-back()-(i64)(wp-rp)>=refill_frames(cur.rate))
         pthread_cond_signal(&cv);
     pthread_mutex_unlock(&mu);
     dsp(t,n,s.rate,1); int r=snk_write(t,n); if(r<0){ say("输出出错：%s\n",strerror(-r)); int b=snk_bt; snk_close(1); if(b){ pthread_mutex_lock(&mu); if(to_bt) wait_ms(300); pthread_mutex_unlock(&mu); } else usleep(200000); } else if(r==1) dry++; } }
@@ -187,7 +193,11 @@ static int sock=-1; static void command(char*b){ int x=0,y=0,z=0; double t=0; ch
     else if(sscanf(b,"radio %d",&x)==1){ x/=10; if(x>=7600&&x<=10800) FM.f=x; FM.busy=0; paused=1; src=S_RADIO; } else if(!strncmp(b,"radio off",9)){ if(src==S_RADIO) src=S_MUSIC; } else if(sscanf(b,"rseek %d",&x)==1) FM.seek=x; else if(!strncmp(b,"rfind",5)){ if(FM.busy==2) FM.busy=0; else FM.find=1; } else if(sscanf(b,"rsens %d",&x)==1) FM.sens=x&1;
     else if(!strncmp(b,"usb 1",5)){ paused=1; src=S_USB; } else if(!strncmp(b,"usb 0",5)){ if(src==S_USB) src=S_MUSIC; } else if(!strncmp(b,"card 0",6)){ paused=1; src=S_NONE; } else if(!strncmp(b,"card 1",6)){ if(src==S_NONE) src=S_MUSIC; }
     else if(!strncmp(b,"stop",4)){ stop_all(); drop_list(); curp[0]=0; } else if(!strncmp(b,"quit",4)) quit=1; pthread_cond_broadcast(&cv); }
-static void state(void){ static char l[2400]; static double lp,lt; static int ls=-1; double p=where(),n=now(); int st=nf&&!(eof&&done==gen+1)?paused?2:1:0; if(!nf) st=0; char b[2400]; int k=snprintf(b,sizeof b,"%d %d %d %d %d %d %d %d\n%d %d %d %d %d %d %d\n%s\n%s\n",st,pend?jtrack:cur.track,nf,ended,bad,serial,src,to_bt,cur.rate,cur.src,cur.bits,cur.br,cur.lrc,(int)(cur.len*1000),dry,*cur.kind?cur.kind:"-",curp); k+=snprintf(b+k,sizeof b-k,"%d %d %d %d %d %d",FM.f*10,FM.rssi,FM.snr,FM.busy,FM.at*10,FM.ok); int m=FM.n; k+=snprintf(b+k,sizeof b-k," %d",m); for(int i=0;i<m;i++) k+=snprintf(b+k,sizeof b-k," %d",FM.st[i]*10); snprintf(b+k,sizeof b-k,"\n%d %d\n",us_rate,us_bits);
+static void state(void){
+    /* go() publishes the target path before out_thr switches segments.
+       Keep lyrics for a seek, but never attach them to another track. */
+    int lrc=pend&&jtrack!=cur.track?0:cur.lrc;
+    static char l[2400]; static double lp,lt; static int ls=-1; double p=where(),n=now(); int st=nf&&!(eof&&done==gen+1)?paused?2:1:0; if(!nf) st=0; char b[2400]; int k=snprintf(b,sizeof b,"%d %d %d %d %d %d %d %d\n%d %d %d %d %d %d %d\n%s\n%s\n",st,pend?jtrack:cur.track,nf,ended,bad,serial,src,to_bt,cur.rate,cur.src,cur.bits,cur.br,lrc,(int)(cur.len*1000),dry,*cur.kind?cur.kind:"-",curp); k+=snprintf(b+k,sizeof b-k,"%d %d %d %d %d %d",FM.f*10,FM.rssi,FM.snr,FM.busy,FM.at*10,FM.ok); int m=FM.n; k+=snprintf(b+k,sizeof b-k," %d",m); for(int i=0;i<m;i++) k+=snprintf(b+k,sizeof b-k," %d",FM.st[i]*10); snprintf(b+k,sizeof b-k,"\n%d %d\n",us_rate,us_bits);
     double e=lp+(ls==1&&st==1?n-lt:0)-p; if(!strcmp(b,l)&&e<.12&&e>-.12&&st==ls) return; strcpy(l,b); lp=p; lt=n; ls=st; FILE*f=fopen("/tmp/apd.st.new","w"); if(!f) return; fprintf(f,"%d %u\n%s",(int)(p*1000),(u32)(i64)(n*1000),b); fclose(f); rename("/tmp/apd.st.new","/tmp/apd.st"); }
 static volatile sig_atomic_t sig_; static void on_sig(int s){ sig_=s; }
 static int service(void){ serve=1; { int o=open("/proc/self/oom_score_adj",O_WRONLY); if(o>=0){ write(o,"-500",4); close(o); } } if(!lg) lg=fopen("/tmp/apd.log","a"); struct sigaction sa; memset(&sa,0,sizeof sa); sa.sa_handler=on_sig; sigaction(SIGINT,&sa,0); sigaction(SIGTERM,&sa,0); signal(SIGPIPE,SIG_IGN); signal(SIGHUP,SIG_IGN); struct sockaddr_un a={AF_UNIX,"/tmp/apd.sock"}; unlink(a.sun_path); sock=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC,0); if(sock<0||bind(sock,(void*)&a,sizeof a)<0) return 1; if(pipe2(wk,O_CLOEXEC|O_NONBLOCK)) return 1;

@@ -65,6 +65,9 @@ cp -a "$repo"/home/ui/*.{c,h,lst} "$repo"/home/ui/stb ui/
 sed 's@^cd /home/claude/ui$@cd "$(dirname "$0")" || exit 1@' "$repo/home/ui/mk.sh" >ui/mk.sh
 UX= bash ui/mk.sh
 install -m 755 ui/ap80 root/usr/bin/ap80
+mmcc -static -Os -Wall -Wextra -Werror -idirafter "$MIPS_UAPI" "$here/ap80-logo.c" -o ap80-logo
+mipsel-linux-gnu-strip ap80-logo
+install -m 755 ap80-logo root/usr/bin/ap80-logo
 mmcc -static -Os -Wall -Wextra -Werror -Wl,--gc-sections "$here/ap80-watch.c" -o ap80-watch
 mipsel-linux-gnu-strip ap80-watch
 install -m 755 ap80-watch root/usr/bin/ap80-watch
@@ -73,6 +76,7 @@ install -m 755 ap80-watch root/usr/bin/ap80-watch
 bt="$repo/home/bt5"
 deps=$(realpath "${AP80_BT_DEPS:-$bt}")
 mkdir -p bt5/apbt
+cp "$bt/audio_sched.h" bt5/
 cp "$bt"/apbt/*.{c,h,sh} bt5/apbt/
 for name in ff fdk src; do ln -s "$deps/$name" bt5/; done
 for name in ldac ldacenc; do ln -s "$bt/$name" bt5/; done

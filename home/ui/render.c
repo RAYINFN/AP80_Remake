@@ -53,10 +53,10 @@ static struct cmd*put(int t,int x,int y,int w,int h){ if(nl>=NC-DEEP*2||w<=0||h<
     struct cmd*c=L+nl++; memset(c,0,sizeof *c); c->t=t; c->a=255; c->x=x; c->y=y; c->w=w; c->h=h; c->x0=x0; c->y0=y0; c->x1=x1; c->y1=y1; return c; }
 void r_rect(int x,int y,int w,int h,u32 c){ if(!(c>>24)) return; struct cmd*q=put(C_RECT,x,y,w,h); if(q) q->c0=q->c1=c; }
 void r_grad(int x,int y,int w,int h,int r,int cor,u32 a,u32 b){ if(!(a>>24)&&!(b>>24)) return; if(r>w/2) r=w/2; if(r>h/2) r=h/2; if(r<1||!cor){ if(a==b){ r_rect(x,y,w,h,a); return; } r=0; } struct cmd*q=put(C_RRECT,x,y,w,h); if(q){ q->r=r; q->cor=cor; q->c0=a; q->c1=b; } }
-void r_rrect(int x,int y,int w,int h,int r,int cor,u32 c){ r_grad(x,y,w,h,r,cor,c,c); }
+void r_rrect(int x,int y,int w,int h,int r,int cor,u32 c){ r_rect(x,y,w,h,c); }
 void r_ring(int cx,int cy,float r,float w,float a0,float a1,u32 c){ int R=(int)(r+w/2+2); struct cmd*q=put(C_RING,cx-R,cy-R,2*R,2*R); if(q){ q->c0=c; q->f[0]=r; q->f[1]=w; q->f[2]=a0; q->f[3]=a1; } }
 int r_quick; void r_part(const struct image*im,float sx,float sy,float sw,float sh,int x,int y,int w,int h,int r,int alpha){ if(!im||!im->px||alpha<=0||w<=0||h<=0) return; struct cmd*q=put(C_IMAGE,x,y,w,h); if(!q) return; q->p=im; q->k=im->gen; q->r=MIN(r,MIN(w,h)/2); q->cor=ALLC|(r_quick?16:0); q->a=MIN(alpha,255); q->f[0]=sx; q->f[1]=sy; q->f[2]=sw/w; q->f[3]=sh/h; }
-void r_image(const struct image*im,int x,int y,int w,int h,int r,int alpha,u32 c){ if(!im) return; int n=nl; r_part(im,0,0,im->w,im->h,x,y,w,h,r,alpha); if(nl>n) L[n].c0=c; }
+void r_image(const struct image*im,int x,int y,int w,int h,int r,int alpha,u32 c){ if(!im) return; int n=nl; r_part(im,0,0,im->w,im->h,x,y,w,h,0,alpha); if(nl>n) L[n].c0=c; }
 static void mark(void){ if(nl<NC){ struct cmd*c=L+nl++; memset(c,0,sizeof *c); c->t=C_END; c->x0=G[gd].x0; c->y0=G[gd].y0; c->x1=G[gd].x1; c->y1=G[gd].y1; } }
 static void group(int dx,int dy,int x0,int y0,int x1,int y1,int a,int r){ if(gd>=DEEP-1) return; int k=gd+1; G[k]=G[gd]; G[k].dx+=dx; G[k].dy+=dy; x0=MAX(x0,G[k].x0); y0=MAX(y0,G[k].y0); x1=MIN(x1,G[k].x1); y1=MIN(y1,G[k].y1); if(x1<=x0||y1<=y0||a<=0) x1=x0,y1=y0; G[k].x0=x0; G[k].y0=y0; G[k].x1=x1; G[k].y1=y1; G[k].mark=0; gd=k;
     if((a<255||r)&&x1>x0){ struct cmd*c=L+nl++; memset(c,0,sizeof *c); c->t=C_GROUP; c->a=MIN(a,255); c->r=r; c->cor=ALLC; c->x0=x0; c->y0=y0; c->x1=x1; c->y1=y1; G[k].mark=1; } }

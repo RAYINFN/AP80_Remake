@@ -10,6 +10,7 @@
 enum{ IM_RGB,IM_ARGB,IM_A8,IM_565 };                    /* 32 bit without alpha, 32 bit straight alpha, coverage only (takes the colour of the command), 16 bit */
 struct image{ const void*px; int w,h,stride; u32 gen; int fmt; };      /* stride in pixels; gen: a new number whenever the content changes */
 u32 r_gen(void);
+void scr_draw_logo(void);
 /* ---- shapes; colours are 0xAARRGGBB, AA = 0xff solid ---- */
 #define A(c,a) (((c)&0xffffff)|(u32)(a)<<24)
 enum{ TL=1,TR=2,BL=4,BR=8,ALLC=15 };

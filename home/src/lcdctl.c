@@ -6,6 +6,7 @@
  *  lcdctl set MAD LINE    panel address mode (36h) + TE line (44h), re-init, verify TE, roll back on failure
  *  lcdctl probe SEC       timing diagnostics */
 #include <stdio.h>
+#include "../ui/boot-logo.h"
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
@@ -87,7 +88,7 @@ static void flip(void){ ioctl(fb,START_DMA,0); }
 static int apply(int mad,int line){ u32 ol=t44[11],om=t36[9]; if((int)ol==line&&om==(u32)mad<<8) return 0;
     bl_off(); t44[11]=line; t36[9]=(u32)mad<<8; cycle(); int r=hz(); if(r>=50&&r<=70) return 0;
     printf("mad %02x line %d gave %d Hz, restored\n",mad,line,r); t44[11]=ol; t36[9]=om; cycle(); usleep(100000); return 1; }
-static int set(int mad,int line){ if(popen_()) return 1; int r=apply(mad,line); for(int k=0;k<2;k++){ u32*o=getbuf(); if(o){ memset(o,0,W*H*4); flip(); } } usleep(40000); bl_on(); if(!r) printf("mad %02x line %d active\n",mad,line); return r; }
+static int set(int mad,int line){ if(popen_()) return 1; int r=apply(mad,line); for(int k=0;k<2;k++){ u32*o=getbuf(); if(o){ boot_logo(o,1); flip(); } } usleep(40000); bl_on(); if(!r) printf("mad %02x line %d active\n",mad,line); return r; }
 /* ---- diagnostics: real-time sampling, so delayed interrupts are not hidden ---- */
 static int cmp(const void*a,const void*b){ long x=*(long*)a,y=*(long*)b; return x<y?-1:x>y; }
 static int probe(int sec){ int m=open("/dev/mem",O_RDONLY|O_SYNC); if(m<0) return 1; volatile u32*l=mmap(0,4096,PROT_READ,MAP_SHARED,m,0x13050000),*g=mmap(0,4096,PROT_READ,MAP_SHARED,m,0x10010000); if(l==MAP_FAILED||g==MAP_FAILED) return 1;

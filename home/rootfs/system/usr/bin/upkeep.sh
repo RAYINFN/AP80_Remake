@@ -73,9 +73,9 @@ look() {
     # one unsuccessful try is enough, the backup stays on the card
     [ -f $B/tried ] && return
     [ $NEW = 1 ] || return
-    /usr/bin/lcdctl spin & P=$!
+    # Keep the static boot image while restoring the backup.
     if [ "$(md5sum $T | cut -c1-32)" = "$M" ] && tar -xf $T -C /; then rm -f $KEY; sync; rm -rf $B; else echo 1 >$B/tried; fi
-    sync; kill $P 2>/dev/null
+    sync
 }
 
 case "$1" in

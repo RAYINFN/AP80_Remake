@@ -10,7 +10,7 @@ if [ "${0##*/}" = usbsh ]; then
     stty sane rows 24 cols 80 2>/dev/null
     cd /
     echo
-    echo "Hidizs AP80  4.2.0  $(uname -sr)"
+    echo "Hidizs AP80  4.2.3  $(uname -sr)"
     echo "root shell. Music: cat /tmp/apd.log   Bluetooth: cat /tmp/bt.log   Kernel: dmesg"
     echo
     [ -s /data/last_exit.log ] && echo "The player stopped unexpectedly before: cat /data/last_exit.log"

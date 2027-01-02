@@ -14,6 +14,7 @@ parser.add_argument("image", type=Path)
 parser.add_argument("work", type=Path)
 parser.add_argument("--expect-data-failure", action="store_true",
                     help="only for a disposable test image with a blocked /data mountpoint")
+parser.add_argument("--player-ui", action="store_true", help="run player navigation tests with Pillow")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir()
@@ -73,8 +74,12 @@ try:
         print("Failed /data mount blocked startup, no player processes")
         sys.exit(0)
 
+    # The media scanner also runs as apd (-m). Track only the persistent
+    # playback daemon (-S), including during boot and watchdog recovery.
+    daemons = """pidof ap80 && ps | awk '$3=="/usr/bin/apd" && $4=="-S" {print $1}'"""
+    ready = daemons + " && test -s /tmp/fb.raw && echo active"
     for _ in range(100):
-        ids = run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+        ids = run(ready)
         if len(ids.split()) == 3 and ids.endswith("active") and ids.split()[0].isdigit():
             break
         time.sleep(.2)
@@ -88,20 +93,24 @@ try:
     print(run("cat /proc/uptime; grep -E 'MemAvailable|MemFree|Cached:|SReclaimable' /proc/meminfo; "
               "cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes; "
               "ps | grep -v '\\[' | head -30"))
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    assert ids == run(ready)
     assert run("test -f /tmp/start.ok && echo started") == "started"
     print(run("cat /proc/mtd; cat /sys/class/mtd/mtd3/name"))
     assert " /mnt/sd_0 vfat " in run("grep sd_0 /proc/mounts")
     profile = run("cat /etc/ap80_profile")
-    if profile in ("phase5", "phase6", "phase7", "phase8", "phase9"):
+    if profile in ("phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         assert run("readlink /proc/1/exe") == "/bin/busybox"
         assert "BusyBox v1.37.0" in run("busybox | head -1")
-        assert run("test -s /data/wallpaper.565 && echo converted") == "converted"
+        assert run("test ! -e /data/wallpaper.565 && echo clean") == "clean"
         assert run("ls -ln /bin/busybox").split()[2:4] == ["0", "0"]
-        print("Verified static init, root ownership and wallpaper")
-    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9"):
+        print("Verified static init, root ownership and no generated wallpaper")
+    if profile in ("phase1", "phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         assert run("cat /proc/sys/vm/dirty_background_bytes /proc/sys/vm/dirty_bytes").split() == ["1048576", "3145728"]
     assert run("echo probe >/data/phase1-test && cat /data/phase1-test") == "probe"
+    if args.player_ui:
+        from player_ui import exercise
+        exercise(request, run, vm, work)
+        sys.exit(0)
     before = run("md5sum /tmp/fb.raw")
     request("d 180 430")
     time.sleep(.12)
@@ -110,7 +119,7 @@ try:
     after = run("md5sum /tmp/fb.raw")
     print("Touch test:", before, after)
     assert before and after and before != after
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
+    assert ids == run(ready)
     # One command per agent line. No periodic probes during the idle interval.
     sample = ("cat /proc/uptime; for p in $(pidof ap80 apd ap80-watch ap80.sh); do "
               "echo PID=$p; grep -E '^(Name|VmRSS|RssAnon|voluntary_ctxt_switches):' /proc/$p/status; "
@@ -128,7 +137,7 @@ try:
         return float(uptime.split()[0]), counts
 
     t0, start_counts = snapshot("Idle start")
-    if profile in ("phase6", "phase7", "phase8", "phase9"):
+    if profile in ("phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         stats=run("tail -1 /tmp/frame_stats.txt")
         print(stats)
         assert all(field in stats for field in ("grab_us=", "draw_us=", "queue_us=", "send_us=", "errors=0"))
@@ -137,14 +146,14 @@ try:
     assert t1 - t0 >= 9.9 and start_counts.keys() == end_counts.keys()
     for pid, count in end_counts.items():
         print(f"PID {pid} voluntary switches/s: {(count-start_counts[pid])/(t1-t0):.2f}")
-    assert ids == run("pidof ap80 && pidof apd && test -s /tmp/fb.raw && echo active")
-    if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9"):
+    assert ids == run(ready)
+    if profile in ("phase1b", "phase2", "phase3", "phase4", "phase5", "phase6", "phase7", "phase8", "phase9", "phase10", "phase11", "phase12"):
         watcher = run("pidof ap80-watch")
         assert watcher.isdigit()
         ui, audio, _ = ids.split()
         run(f"kill -KILL {ui}")
         for _ in range(100):
-            new = run("pidof ap80 && pidof apd").split()
+            new = run(daemons).split()
             if len(new) == 2 and new[0] != ui and new[1] != audio:
                 break
             time.sleep(.2)

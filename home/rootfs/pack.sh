@@ -34,11 +34,28 @@ rootfs={
         md5=$new
 }
 EOF
+# The stock updater calls the optional image section "splash". The name
+# selects recovery, never the device-specific logo partition.
+if [[ -n ${AP80_RECOVERY:-} ]]; then
+    python3 "$here/../rec/verify.py" "$AP80_RECOVERY"
+    cp "$AP80_RECOVERY" pack/recovery.bin
+    rec_md5=$(md5sum pack/recovery.bin | cut -d' ' -f1)
+    cat >> pack/update.txt <<EOF
+
+splash={
+        name=recovery
+        file_path=autoupdate/recovery.bin
+        md5=$rec_md5
+}
+EOF
+fi
 genisoimage -quiet -o candidate.upt pack
 "${SEVENZIP:-7z}" x -ocheck candidate.upt >/dev/null
 for img in UBOOT.BIN UIMAGE.BIN VERSION.TXT; do cmp "iso/$img" "check/$img"; done
 cmp root/etc/ap80_version check/MODVER.TXT
 cmp system.ubifs check/SYSTEM.UBI
+cmp pack/update.txt check/UPDATE.TXT
+if [[ -n ${AP80_RECOVERY:-} ]]; then cmp "$AP80_RECOVERY" check/RECOVERY.BIN; fi
 grep -F "md5=$new" check/UPDATE.TXT
 python3 "$here/extract.py" -k -o back check/SYSTEM.UBI
 diff -rq --no-dereference root back

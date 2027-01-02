@@ -46,7 +46,7 @@ def read_exact(conn, size):
     return data
 
 
-def test(player, client, server, playlist):
+def test(player, client, server, playlist, use_alac=False):
     def send(command):
         client.sendto(command.encode(), control)
 
@@ -56,12 +56,20 @@ def test(player, client, server, playlist):
     wait_for(lambda: status.exists() and Path(control).exists())
     send(f"list {playlist} 0 0 0")
     wait_for(lambda: state()[2].startswith("96000 "))
+    if use_alac:
+        assert state()[3] == "ALAC" and state()[2].split()[2] == "24"
     time.sleep(1)
     baseline = threads()
     before = switches(player.pid)
     time.sleep(5)
     print("threads including QEMU:", baseline, "voluntary switches:", switches(player.pid)-before)
     assert state()[2].split()[-1] == "0"
+    # Switch rates with the decode ring already full. The larger refill
+    # batch must never delay a new track or leave the decoder asleep.
+    for index, rate in ((1,44100),(2,192000),(0,96000)):
+        send(f"go {index} 0")
+        wait_for(lambda: state()[2].startswith(f"{rate} "))
+        assert threads()==baseline
     send("pause")
     wait_for(lambda: state()[1].startswith("2 "))
     send("resume")
@@ -87,23 +95,34 @@ def test(player, client, server, playlist):
 
 
 if __name__ == "__main__":
+    use_alac = sys.argv[1:2] == ["--alac"]
+    if use_alac:
+        del sys.argv[1]
     if any(os.path.lexists(p) for p in (status, control, pcm)):
         sys.exit("apd or Bluetooth socket/state already present")
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server, \
             socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
-        audio = Path(tmp)/"silence.wav"
-        with wave.open(str(audio), "wb") as wav:
-            wav.setparams((2, 2, 96000, 0, "NONE", "NONE"))
-            wav.writeframes(bytes(4*96000*16))
+        tracks = []
+        for rate in (96000,44100,192000):
+            audio = Path(tmp)/f"silence-{rate}.wav"
+            with wave.open(str(audio), "wb") as wav:
+                wav.setparams((2, 2, rate, 0, "NONE", "NONE"))
+                wav.writeframes(bytes(4*rate*16))
+            if use_alac:
+                encoded = audio.with_suffix(".m4a")
+                subprocess.run(["ffmpeg", "-v", "error", "-i", audio, "-c:a", "alac",
+                                "-sample_fmt", "s32p", encoded], check=True)
+                audio = encoded
+            tracks.append(str(audio))
         playlist = Path(tmp)/"list"
-        playlist.write_text(str(audio)+"\n")
+        playlist.write_text("\n".join(tracks)+"\n")
         server.bind(str(pcm))
         try:
             server.listen()
             server.settimeout(4)
             proc = subprocess.Popen([*sys.argv[1:], "-S"], env=dict(os.environ, APD_FAKE="1"))
             try:
-                test(proc, client, server, playlist)
+                test(proc, client, server, playlist, use_alac)
             finally:
                 if proc.poll() is None:
                     proc.terminate()

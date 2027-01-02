@@ -25,15 +25,7 @@ void snd_filter(void){
     bt_cmd(cmd);
 }
 void snd_all(void){ snd_volume(); snd_eq(); snd_filter(); apd("mode %d",gset(26)&3); apd("soft %d",gset(50)!=0); apd("rg %d",gset(48)); apd("rsens %d",gset(76)!=0); apd(bt_out()?"out bt":"out card"); snd_source(); }
-/* ---- ground: the colours of the cover, far out of focus and dark enough for white letters ---- */
-#define GX 13
-#define GY 17
-static u32 G[(GY+1)*(GX+1)]; static struct image gnd={G,GX+1,GY+1,GX+1,0,IM_RGB};
-static void bg_make(const u32*c){ static float n[2][GY+1][GX+1][3]; float sum=0; for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) for(int k=0;k<3;k++){ float v; if(!c){ static const float a[3]={0x4a,0x3c,0x33},b[3]={0x20,0x1a,0x17}; v=a[k]+(b[k]-a[k])*y/GY; } else { int s=0,m=0,X=x*(CV-16)/GX,Y=y*(CV-16)/GY; for(int j=0;j<16;j+=3) for(int i=0;i<16;i+=3){ s+=c[(Y+j)*CV+X+i]>>(8*k)&255; m++; } v=s/(float)m; } n[0][y][x][k]=v; }
-    for(int r=0;r<5;r++){ float(*a)[GX+1][3]=n[r&1],(*b)[GX+1][3]=n[!(r&1)]; for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) for(int k=0;k<3;k++){ int x0=x?x-1:0,x1=x<GX?x+1:GX,y0=y?y-1:0,y1=y<GY?y+1:GY; b[y][x][k]=(4*a[y][x][k]+2*(a[y][x0][k]+a[y][x1][k]+a[y0][x][k]+a[y1][x][k])+a[y0][x0][k]+a[y0][x1][k]+a[y1][x0][k]+a[y1][x1][k])/16; } }
-    for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++) sum+=.114f*n[1][y][x][0]+.587f*n[1][y][x][1]+.299f*n[1][y][x][2]; sum/=(GX+1)*(GY+1); float q=sum>72?72/sum:sum<20&&c?1.f:1.f; if(q>1) q=1;
-    for(int y=0;y<=GY;y++) for(int x=0;x<=GX;x++){ float*p=n[1][y][x],m=.114f*p[0]+.587f*p[1]+.299f*p[2],w=q*(1.06f-.30f*y/GY); u32 o=0xff000000; for(int k=0;k<3;k++){ float v=(m+(p[k]-m)*1.35f)*w+7; if(v<4) v=4; if(v>132) v=132; o|=(u32)v<<8*k; } G[y*(GX+1)+x]=o; } gnd.gen=r_gen(); }
-void ground(int x,int y,int w,int h,int a){ float q=(GX+1)/360.f,z=(GY+1)/480.f; r_part(&gnd,x*q,y*z,w*q,h*z,x,y,w,h,0,a); }
+void ground(int x,int y,int w,int h,int a){ r_rect(x,y,w,h,A(0,a)); }
 /* ---- words ---- */
 #define LS 20
 #define LW 306
@@ -42,8 +34,16 @@ static char*L_file(const char*p,int*n){ struct kst s; if(k_stat(p,&s)<0||s.size<
 /* [mm:ss.xx] at *c: its time and the rest of the line, or -1 */
 static int L_tag(char**c){ char*z=*c; while(*z==' ') z++; if(*z++!='['||*z<'0'||*z>'9') return -1; int m=0,s=0,f=0,d=0; while(*z>='0'&&*z<='9') m=m*10+*z++-'0'; if(*z++!=':') return -1; while(*z>='0'&&*z<='9') s=s*10+*z++-'0'; if(*z=='.'||*z==':'){ z++; while(*z>='0'&&*z<='9'){ if(d<3){ f=f*10+*z-'0'; d++; } z++; } } while(d++<3) f*=10; if(*z!=']') return -1; *c=z+1; return (m*60+s)*1000+f; }
 static int L_cmp(const void*a,const void*b){ const struct ln*x=a,*y=b; return x->t!=y->t?(x->t<y->t?-1:1):x<y?-1:x>y; }
-static void L_load(const char*path){ L_free(); L.ok=1; L.timed=0; L.cur=-1; L.s.y=0; L.s.v=0; char p[1110]; int n=0; snprintf(p,1100,"%s",path); char*d=strrchr(p,'.'); if(!d||strchr(d,'/')) d=p+strlen(p); char*b=0; static const char*const x[3]={".lrc",".LRC",".Lrc"}; for(int i=0;i<3&&!b;i++){ strcpy(d,x[i]); b=L_file(p,&n); }
-    if(!b&&AP.lrc&&AP.st&&!strcmp(AP.path,path)){ snprintf(p,60,"/tmp/apd.lrc.%d",AP.lrc&3); b=L_file(p,&n); }      /* words inside the music file */
+static int embedded_ready(void){ return AP.lrc&&AP.st&&!strcmp(AP.path,N.path); }
+static void L_load(const char*path){
+    L_free();
+    L=(struct words){.ok=1,.cur=-1};
+    char p[1110]; int n=0; snprintf(p,1100,"%s",path); char*d=strrchr(p,'.'); if(!d||strchr(d,'/')) d=p+strlen(p); char*b=0; static const char*const x[3]={".lrc",".LRC",".Lrc"}; for(int i=0;i<3&&!b;i++){ strcpy(d,x[i]); b=L_file(p,&n); }
+    if(!b){
+        if(!embedded_ready()){ L.waiting=1; return; }
+        snprintf(p,60,"/tmp/apd.lrc.%d",AP.lrc&3);
+        b=L_file(p,&n);
+    }
     if(!b||!(b=to_u8(b,n))) return; for(char*q=b;*q;q++) if(*q=='\r') *q='\n'; L.b=b; int cap=2,off=0; for(char*s=b;*s;s++) cap+=*s=='\n'||*s=='['; if(cap>4000) cap=4000; if(!(L.l=malloc(cap*sizeof(struct ln)))){ L_free(); return; }
     char*s=b; if((u8)s[0]==0xef&&(u8)s[1]==0xbb) s+=3; while(*s&&L.n<cap){ char*e=s; while(*e&&*e!='\n') e++; int more=*e; *e=0; if(e>s&&e[-1]=='\r') e[-1]=0; char*c=s; int ts[24],nt=0,t; while(nt<24&&(t=L_tag(&c))>=0) ts[nt++]=t; while(*c==' '||*c=='\t') c++;
         if(nt){ L.timed=1; for(int i=0;i<nt&&L.n<cap;i++){ L.l[L.n].t=ts[i]; L.l[L.n++].s=c; } } else if(!strncmp(c,"[offset:",8)) off=atoi(c+8); else if(*c!='['||!strchr(c,':')){ L.l[L.n].t=-1; L.l[L.n++].s=c; } if(!more) break; s=e+1; }
@@ -54,12 +54,20 @@ static void L_load(const char*path){ L_free(); L.ok=1; L.timed=0; L.cur=-1; L.s.
 void words_load(void){ if(!L.ok) L_load(N.path); }
 int words_now(void){ int c=-1; if(!L.timed) return -1; int p=N.pos+250; for(int i=0;i<L.n&&L.l[i].t<=p;i++) c=i; while(c>0&&L.l[c-1].t==L.l[c].t) c--; return c; }
 /* ---- cover ---- a helper takes it out of the music file */
-static u32*cv,*th_; static struct image cim={0,CV,CV,CV,0,IM_RGB},tim={0,TH,TH,TH,0,IM_RGB};
-static void shrink(void){ if(!th_) th_=malloc(TH*TH*4); if(!th_) return; for(int y=0;y<TH;y++) for(int x=0;x<TH;x++){ int a=x*CV/TH,b=(x+1)*CV/TH,c=y*CV/TH,d=(y+1)*CV/TH,s0=0,s1=0,s2=0,n=0; for(int j=c;j<d;j++) for(int i=a;i<b;i++){ u32 q=cv[j*CV+i]; s0+=q&255; s1+=q>>8&255; s2+=q>>16&255; n++; } th_[y*TH+x]=0xff000000|s0/n|(s1/n)<<8|(s2/n)<<16; } tim.px=th_; tim.gen=r_gen(); cim.px=cv; cim.gen=r_gen(); }
-static void newpic(int ok){ N.pic=ok; if(ok) shrink(); bg_make(ok?cv:0); N.ver++; ui_dirty(); }
+static u32*cv;
+static struct image cim={0,CV,CV,CV,0,IM_RGB};
+static void newpic(int ok){
+    /* Local and Bluetooth decoders reuse cv. Invalidate cached tiles even
+       when the allocation is unchanged between tracks. */
+    cim.px=ok?cv:0;
+    cim.gen=r_gen();
+    N.pic=ok;
+    N.ver++;
+    ui_dirty();
+}
 static int cpid,cser; static void cover_ask(void){ static char o[2][40]; if(N.bt) return; if(cpid&&run_alive(cpid)) S2(4037,cpid,15); cser++; int k=cser&1; snprintf(o[k],40,"/tmp/cover.%d",k); k_unlink(o[k]); const char*const v[]={"/usr/bin/wallconv","-m",N.path,o[k],"208",0}; cpid=run_go(v); }
 static void cover_take(void){ if(!cpid||run_alive(cpid)) return; cpid=0; if(N.bt) return; char p[40]; snprintf(p,40,"/tmp/cover.%d",cser&1); int f=k_open(p,0,0),ok=0; if(f>=0){ if(!cv) cv=malloc(CV*CV*4); if(cv){ int n=0,r; while(n<CV*CV*4&&(r=k_read(f,(u8*)cv+n,CV*CV*4-n))>0) n+=r; ok=n==CV*CV*4; } k_close(f); k_unlink(p); } newpic(ok); }
-const struct image*song_pic(void){ return N.pic&&cv?&cim:0; } const struct image*song_thumb(void){ return N.pic&&th_?&tim:0; }
+const struct image*song_pic(void){ return N.has&&cim.px?&cim:0; }
 /* ---- the list that is played ---- it lies in a file that the service reads too; what it was made of is kept, for the next start and for "go on with the next folder" */
 #define QF "/tmp/apd.q"
 #define LASTF "/data/ap80_last"
@@ -83,15 +91,18 @@ static void set(char*o,const char*s){ if(strcmp(o,s)){ snprintf(o,200,"%s",s); u
 struct sref song_ref(void){ return (struct sref){N.r,N.path,N.a,N.b}; } int song_is(const char*p,u32 a){ return N.has&&!N.bt&&a==N.a&&!strcmp(p,N.path); }
 static void names(void){ struct sref s=song_ref(); char b[200]; set(N.t,sref_t(&s,b,200)); set(N.a_,sref_a(&s)); const struct librec*r=lib_rec(N.r); set(N.al,r?lib_s(r->album):""); }
 /* another song: s may point into N */
-static void take(const struct sref*s){ int same=N.has&&!N.bt&&!strcmp(s->path,N.path); int piece=same&&s->a!=N.a; if(same&&!piece&&*N.t){ N.r=s->r; names(); return; } if(!same) snprintf(N.path,sizeof N.path,"%s",s->path); N.a=s->a; N.b=s->b; N.r=lib_find(N.path,N.a); const struct librec*r=lib_rec(N.r); N.dur=r?(int)r->dur:0; if(!same) *N.fmt=0; names(); struct sref q=song_ref(); N.fav=ul_has(UL_FAV,&q); L.ok=0; N.ver++; ui_dirty(); if(!same){ if(!cv) newpic(0); cover_ask(); } ul_add(UL_HIS,&q,1,100); }
+static void take(const struct sref*s){ int same=N.has&&!N.bt&&!strcmp(s->path,N.path); int piece=same&&s->a!=N.a; if(same&&!piece&&*N.t){ N.r=s->r; names(); return; } if(!same) snprintf(N.path,sizeof N.path,"%s",s->path); N.a=s->a; N.b=s->b; N.r=lib_find(N.path,N.a); const struct librec*r=lib_rec(N.r); N.dur=r?(int)r->dur:0; if(!same) *N.fmt=0; names(); struct sref q=song_ref(); N.fav=ul_has(UL_FAV,&q); L.ok=0; N.ver++; ui_dirty(); if(!same){ newpic(0); cover_ask(); } ul_add(UL_HIS,&q,1,100); }
 int is_fav(const struct sref*s){ return ul_has(UL_FAV,s); }
 void fav_set(const struct sref*s,int on){ if(on) ul_add(UL_FAV,s,0,0); else ul_del(UL_FAV,s); if(song_is(s->path,s->a)) N.fav=on; ui_dirty(); }
 void song_fav(void){ if(!N.has||N.bt) return; struct sref s=song_ref(); fav_set(&s,!N.fav); }
 static u32 seekt; void song_seek(int ms){ if(N.bt||N.dur<=0) return; ms=CLAMP(ms,0,MAX(N.dur-600,0)); N.pos=ms; seekt=msnow()|1; apd("seek %d.%03d",ms/1000,ms%1000); ui_dirty(); }
 static void own_poll(int fresh){ static int gen,ended=-1,bad,ser; u32 n=msnow(); if(gen!=lib_gen){ gen=lib_gen; if(N.has){ N.r=lib_find(N.path,N.a); names(); } } if(!apd_up()) return; if(mine){ if((int)(n-mine)>1500||(AP.n&&!strcmp(AP.path,N.path))) mine=0; else return; }
-    int has=AP.n>0; if(has!=N.has){ N.has=has; if(!has){ N.play=0; *N.path=0; *N.t=*N.a_=0; } N.ver++; ui_dirty(); } if(ended<0) ended=AP.ended; if(AP.ended!=ended){ ended=AP.ended; song_over(); } if(AP.bad!=bad){ if(AP.bad>bad&&!AP.st) toast(T("无法播放","Cannot be played")); bad=AP.bad; } if(!has) return; N.idx=AP.idx; N.cnt=AP.n;
+    int has=AP.n>0; if(has!=N.has){ N.has=has; if(!has){ N.play=0; *N.path=0; *N.t=*N.a_=*N.al=*N.fmt=0; N.pos=N.dur=N.fav=0; newpic(0); } N.ver++; ui_dirty(); } if(ended<0) ended=AP.ended; if(AP.ended!=ended){ ended=AP.ended; song_over(); } if(AP.bad!=bad){ if(AP.bad>bad&&!AP.st) toast(T("无法播放","Cannot be played")); bad=AP.bad; } if(!has) return; N.idx=AP.idx; N.cnt=AP.n;
     if(fresh&&(AP.ser!=ser||strcmp(AP.path,N.path))){ ser=AP.ser; struct sref s; struct list_*q=queue(); if(list_song(q,AP.idx,&s)&&!strcmp(s.path,AP.path)) take(&s); else { s=(struct sref){-1,AP.path,0,0}; take(&s); } song_keep(0); }
-    if(AP.rate){ N.rate=AP.src_rate; N.bits=AP.bits; N.br=AP.br; if(strcmp(N.fmt,AP.kind)){ strcpy(N.fmt,AP.kind); ui_dirty(); } if(AP.len>0) N.dur=AP.len; if(AP.lrc&&L.ok&&!L.n) { static int tried; if(tried!=AP.ser){ tried=AP.ser; L.ok=0; } } }
+    if(AP.rate){ N.rate=AP.src_rate; N.bits=AP.bits; N.br=AP.br; if(strcmp(N.fmt,AP.kind)){ strcpy(N.fmt,AP.kind); ui_dirty(); } if(AP.len>0) N.dur=AP.len; }
+    /* A visible lyrics page may have been drawn while the decoder opened
+       this track. Redraw as soon as its embedded text becomes available. */
+    if(fresh&&L.ok&&L.waiting&&embedded_ready()){ L.ok=0; ui_dirty(); }
     int pl=AP.st==1; if(pl!=N.play&&!(seekt&&(int)(n-seekt)<300)){ N.play=pl; ui_dirty(); if(!pl) song_keep(1); } int p=AP.pos+(pl&&AP.rate?(int)(n-AP.t):0); if(seekt&&(int)(n-seekt)<400) p=N.pos; else seekt=0; if(p<0) p=0; if(N.dur&&p>N.dur) p=N.dur; if(p/1000!=N.pos/1000) N.tick++; N.pos=p; }
 /* ---- the phone's ---- */
 static struct{ int seq,conn; u32 t,mt,mtn,stamp,pos,sent; u64 ino; } BN;
@@ -109,7 +120,7 @@ void bt_toggle(void){ int on=!N.play; bt_send(on?"play":"pause"); if(N.bt){ u32 
 /* ---- for everybody ---- */
 void song_cmd(int c){ if(N.bt){ if(c) bt_skip(c); else bt_toggle(); return; } if(!N.has) return; snd_music(); if(c>0) apd("next"); else if(c<0) apd("prev"); else { apd(N.play?"pause":"resume"); N.play=!N.play; seekt=msnow()|1; ui_dirty(); } }
 void song_pause(void){ if(!N.bt&&N.has&&N.play){ apd("pause"); N.play=0; song_keep(1); } else apd("pause"); }
-void song_now(struct song*s){ s->has=N.has; s->play=N.has&&N.play; s->pos=N.pos; s->dur=N.dur; s->bt=N.bt; s->t=N.t; s->a=N.a_; s->cover=N.has?song_thumb():0; }
+
 /* the card has gone, or is given to the computer: nothing of it may stay open. It is there again: the song is back, paused */
 static int back_; void song_away(void){ if(strncmp(N.path,SD "/",strlen(SD)+1)||N.bt) return; song_keep(2); apd("stop"); back_=2; } void song_again(void){ if(back_==2) back_=0; }
 /* the service is a child of this program; when it ends without being told it is started again */

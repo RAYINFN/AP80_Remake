@@ -16,7 +16,7 @@ static int pkg_open(void){ static const char*const N[]={"update.upt","ap80.upt"}
         if(!strcmp(l,"name")) snprintf(q->name,24,"%s",v); if(!strcmp(l,"file_path")) snprintf(q->file,40,"%s",v); if(!strcmp(l,"md5")) snprintf(q->md5,36,"%s",v); }
     int n=0,main_=0; for(int i=0;i<pk.np;i++){ struct part*r=&pk.p[i]; r->e=r->file[0]?ent(r->file):0; int rec=!strcmp(r->name,"recovery");
         if(rec&&!r->e){ say("no recovery in the package"); continue; }                  /* the recovery is optional */
-        u32 size=0; if(!r->e||strlen(r->md5)!=32||mtd_find(r->name,&size)<0||r->e->len>size||!r->e->len||!strcmp(r->name,"data")){ say("package: %s %s file %u of %u, md5 %u characters",r->name,r->file,r->e?r->e->len:0,size,(u32)strlen(r->md5)); return E_BAD; }
+        u32 size=0; if(!r->e||strlen(r->md5)!=32||mtd_find(r->name,&size)<0||r->e->len>size||!r->e->len||!strcmp(r->name,"data")||!strcmp(r->name,"logo")){ say("package: %s %s file %u of %u, md5 %u characters",r->name,r->file,r->e?r->e->len:0,size,(u32)strlen(r->md5)); return E_BAD; }
         r->kind=!strcmp(r->name,"rootfs")?2:rec?3:1; main_|=r->kind<3; pk.p[n++]=*r; } pk.np=n; if(!n) return E_BAD; (void)main_;
     u8 h[64]; for(int i=0;i<n;i++) if(pk.p[i].kind==3||!strcmp(pk.p[i].name,"kernel")){ if(xseek(pk.f,pk.p[i].e->at)||rdall(pk.f,h,64)!=64) return E_CARD; if(h[0]!=0x27||h[1]!=5||h[2]!=0x19||h[3]!=0x56||(pk.p[i].kind==3&&pk.p[i].e->len>0x500000)){ say("%s is no boot image",pk.p[i].name); return E_BAD; } }
     return OK; }

@@ -1,0 +1,122 @@
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -1121,6 +1121,14 @@
+ 
+ 	 Say Y here if you want the strict type checking enabled
+ 
++config AP80_CFS_WAKEUP
++	bool "AP80 single-core foreground wakeup experiment"
++	depends on MIPS && !SMP && PROC_SYSCTL
++	default n
++	help
++	  Add a runtime switch for earlier preemption of background work
++	  by high-priority normal tasks. Off at boot. See kernel.ap80_wakeup.
++
+ config SCHED_AUTOGROUP
+ 	bool "Automatic process group scheduling"
+ 	select EVENTFD
+--- a/include/linux/sched/sysctl.h
++++ b/include/linux/sched/sysctl.h
+@@ -35,6 +35,9 @@
+ extern unsigned int sysctl_sched_min_granularity;
+ extern unsigned int sysctl_sched_wakeup_granularity;
+ extern unsigned int sysctl_sched_child_runs_first;
++#ifdef CONFIG_AP80_CFS_WAKEUP
++extern int sysctl_ap80_wakeup;
++#endif
+ 
+ enum sched_tunable_scaling {
+ 	SCHED_TUNABLESCALING_NONE,
+--- a/kernel/sysctl.c
++++ b/kernel/sysctl.c
+@@ -275,6 +275,17 @@
+ #endif
+ 
+ static struct ctl_table kern_table[] = {
++#ifdef CONFIG_AP80_CFS_WAKEUP
++	{
++		.procname	= "ap80_wakeup",
++		.data		= &sysctl_ap80_wakeup,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= &zero,
++		.extra2		= &one,
++	},
++#endif
+ 	{
+ 		.procname	= "sched_child_runs_first",
+ 		.data		= &sysctl_sched_child_runs_first,
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -3448,11 +3448,29 @@
+ #endif
+ #endif /* CONFIG_SMP */
+ 
++#ifdef CONFIG_AP80_CFS_WAKEUP
++int sysctl_ap80_wakeup __read_mostly;
++#endif
++
+ static unsigned long
+-wakeup_gran(struct sched_entity *curr, struct sched_entity *se)
++wakeup_gran(struct sched_entity *curr, struct sched_entity *se, bool wakeup)
+ {
+ 	unsigned long gran = sysctl_sched_wakeup_granularity;
+ 
++#ifdef CONFIG_AP80_CFS_WAKEUP
++	/* Only actual wakeups between user tasks in the same CFS group.
++	 * Keep the normal weight conversion and virtual runtime ordering. */
++	if (wakeup && ACCESS_ONCE(sysctl_ap80_wakeup) &&
++	    entity_is_task(curr) && entity_is_task(se)) {
++		struct task_struct *running = task_of(curr);
++		struct task_struct *waking = task_of(se);
++
++		if (TASK_NICE(running) >= 5 && TASK_NICE(waking) <= -2 &&
++		    running->mm && waking->mm)
++			gran >>= 1;
++	}
++#endif
++
+ 	/*
+ 	 * Since its curr running now, convert the gran from real-time
+ 	 * to virtual-time in his units.
+@@ -3484,20 +3502,28 @@
+  *
+  */
+ static int
+-wakeup_preempt_entity(struct sched_entity *curr, struct sched_entity *se)
++check_entity_preempt(struct sched_entity *curr, struct sched_entity *se,
++		     bool wakeup)
+ {
+ 	s64 gran, vdiff = curr->vruntime - se->vruntime;
+ 
+ 	if (vdiff <= 0)
+ 		return -1;
+ 
+-	gran = wakeup_gran(curr, se);
++	gran = wakeup_gran(curr, se, wakeup);
+ 	if (vdiff > gran)
+ 		return 1;
+ 
+ 	return 0;
+ }
+ 
++/* Buddy selection is not a wakeup. */
++static int
++wakeup_preempt_entity(struct sched_entity *curr, struct sched_entity *se)
++{
++	return check_entity_preempt(curr, se, false);
++}
++
+ static void set_last_buddy(struct sched_entity *se)
+ {
+ 	if (entity_is_task(se) && unlikely(task_of(se)->policy == SCHED_IDLE))
+@@ -3578,7 +3604,7 @@
+ 	find_matching_se(&se, &pse);
+ 	update_curr(cfs_rq_of(se));
+ 	BUG_ON(!pse);
+-	if (wakeup_preempt_entity(se, pse) == 1) {
++	if (check_entity_preempt(se, pse, !(wake_flags & WF_FORK)) == 1) {
+ 		/*
+ 		 * Bias pick_next to pick the sched entity that is
+ 		 * triggering this preemption.

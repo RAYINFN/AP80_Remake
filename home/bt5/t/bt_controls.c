@@ -67,6 +67,9 @@ int main(void){
     assert(!disconnecting((u8[6]){0}));
     peer.conn=0;
     check_state(1,BZ_NO);
+    manual.until=now()-1;  // the disconnect guard expiring cannot revive a closed ACL
+    check_state(1,BZ_NO);
+    manual.until=now()+8;
     peer.conn=1;
     check_state(5,BZ_DIS);
     manual.until=now()-1;
