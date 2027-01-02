@@ -38,7 +38,41 @@ static void sums(struct dec*d,AVFrame*r){ static u8 b[4096*4]; int by=(d->i.bits
 static int32_t f24(double v){ v*=8388608.; return v>=8388607.?8388607:v<=-8388608.?-8388608:(int32_t)lrint(v); }
 static int32_t at(AVFrame*r,int c,int i){ int ch=r->ch_layout.nb_channels,pl=av_sample_fmt_is_planar(r->format); const void*b=pl?r->extended_data[c]:r->extended_data[0]; int k=pl?i:i*ch+c; switch(av_get_packed_sample_fmt(r->format)){ case AV_SAMPLE_FMT_U8: return (((const u8*)b)[k]-128)*65536; case AV_SAMPLE_FMT_S16: return ((const int16_t*)b)[k]*256; case AV_SAMPLE_FMT_S32: return ((const int32_t*)b)[k]>>8; case AV_SAMPLE_FMT_FLT: return f24(((const float*)b)[k]); case AV_SAMPLE_FMT_DBL: return f24(((const double*)b)[k]); default: return 0; } }
 static int dsd_take(struct dec*d,const AVPacket*p){ struct dsd*z=d->ds; int ch=d->i.ch,n=p->size/ch; for(int q=0;q<n;){ int m=n-q<DSN?n-q:DSN; for(int c=0;c<2;c++){ int k=ch>1?c:0; const u8*s=z->planar?p->data+k*n+q:p->data+q*ch+k; int st=z->planar?1:ch; u8*h=z->h[c]+z->n,*b=z->b[c]+z->n; for(int i=0;i<m;i++,s+=st){ h[i]=*s; b[i]=rv[*s]; } } q+=m; int e=z->n+m,nb=2*z->half,o=e>=nb?(e-nb)/z->step+1:0; if(grow(d,o)) return -1; for(int c=0;c<2;c++){ int32_t*w=d->o+2*d->on+c; const u8*h=z->h[c],*b=z->b[c]+nb-1; for(int i=0;i<o;i++,h+=z->step,b+=z->step,w+=2){ float v=0; for(int j=0;j<z->half;j++) v+=z->t[j][h[j]]+z->t[j][b[-j]]; *w=f24(v); } } d->on+=o; z->n=e-o*z->step; for(int c=0;c<2;c++){ memmove(z->h[c],z->h[c]+o*z->step,z->n); memmove(z->b[c],z->b[c]+o*z->step,z->n); } } return 0; }
-static int take(struct dec*d,AVFrame*r){ int n=r->nb_samples,ch=r->ch_layout.nb_channels; if(d->src==d->i.rate&&r->sample_rate==d->src&&ch<=2){ if(grow(d,n)) return -1; int32_t*o=d->o+2*d->on; for(int i=0;i<n;i++){ o[2*i]=at(r,0,i); o[2*i+1]=ch>1?at(r,1,i):o[2*i]; } d->on+=n; return 0; }
+/* FFmpeg decodes ALAC as planar signed integers. Convert one frame at
+ * a time to the DAC's interleaved 24-bit range, without per-sample format
+ * lookups or floating point. Mono uses the same plane for both channels. */
+static void stereo24(AVFrame *r,int32_t *out){
+    int right=r->ch_layout.nb_channels>1;
+    if(r->format==AV_SAMPLE_FMT_S16P){
+        const int16_t *l=(const int16_t *)r->extended_data[0];
+        const int16_t *rr=(const int16_t *)r->extended_data[right];
+        for(int i=0;i<r->nb_samples;i++){
+            out[2*i]=l[i]*256;
+            out[2*i+1]=rr[i]*256;
+        }
+    }else if(r->format==AV_SAMPLE_FMT_S32P){
+        const int32_t *l=(const int32_t *)r->extended_data[0];
+        const int32_t *rr=(const int32_t *)r->extended_data[right];
+        for(int i=0;i<r->nb_samples;i++){
+            out[2*i]=l[i]>>8;
+            out[2*i+1]=rr[i]>>8;
+        }
+    }else{
+        for(int i=0;i<r->nb_samples;i++){
+            out[2*i]=at(r,0,i);
+            out[2*i+1]=right?at(r,1,i):out[2*i];
+        }
+    }
+}
+
+static int take(struct dec*d,AVFrame*r){
+    int n=r->nb_samples,ch=r->ch_layout.nb_channels;
+    if(d->src==d->i.rate && r->sample_rate==d->src && ch<=2){
+        if(grow(d,n)) return -1;
+        stereo24(r,d->o+2*d->on);
+        d->on+=n;
+        return 0;
+    }
     if(d->ns&&r->sample_rate==d->src){ static float x[2][8192],y[2][8192]; for(int q=0;q<n;){ int lim=d->ns>0?2048:512,m=n-q<lim?n-q:lim; if(r->format==AV_SAMPLE_FMT_FLTP){ memcpy(x[0],(float*)r->extended_data[0]+q,m*4); memcpy(x[1],(float*)r->extended_data[ch>1]+q,m*4); } else for(int i=0;i<m;i++){ x[0][i]=at(r,0,q+i)/8388608.f; x[1][i]=ch>1?at(r,1,q+i)/8388608.f:x[0][i]; } q+=m; float*a[2]={x[0],x[1]},*b[2]={y[0],y[1]}; for(int i=0;i<abs(d->ns);i++) if(d->ns>0) m=hb_down(d->b[i],a,m); else { m=hb_up(d->b[i],a,m,b); float*t0=a[0],*t1=a[1]; a[0]=b[0]; a[1]=b[1]; b[0]=t0; b[1]=t1; } if(grow(d,m)) return -1; int32_t*o=d->o+2*d->on; for(int i=0;i<m;i++){ o[2*i]=f24(a[0][i]); o[2*i+1]=f24(a[1][i]); } d->on+=m; } return 0; }
     if(!d->sw){ AVChannelLayout s=AV_CHANNEL_LAYOUT_STEREO; if(swr_alloc_set_opts2(&d->sw,&s,AV_SAMPLE_FMT_S32,d->i.rate,&r->ch_layout,r->format,r->sample_rate,0,0)<0) return -1; av_opt_set_int(d->sw,"filter_size",64,0); av_opt_set_double(d->sw,"cutoff",d->i.kind[0]=='D'?.55:.95,0); if(swr_init(d->sw)<0) return -1; } int m=swr_get_out_samples(d->sw,n)+16; if(grow(d,m)) return -1; u8*o=(u8*)(d->o+2*d->on); m=swr_convert(d->sw,&o,m,(const u8**)r->extended_data,n); if(m<0) return -1; int32_t*q=(int32_t*)o; for(int i=0;i<2*m;i++) q[i]>>=8; d->on+=m; return 0; }
 int dec_read(struct dec*d,int32_t*o,int n,int check){ while(d->on-d->oh<n&&!d->end){ if(d->ds){ int e=av_read_frame(d->f,d->p); if(e<0){ d->end=1; break; } if(d->p->stream_index==d->st) e=dsd_take(d,d->p); av_packet_unref(d->p); if(e<0) d->end=1; continue; } int r=avcodec_receive_frame(d->c,d->r); if(r==AVERROR(EAGAIN)){ r=av_read_frame(d->f,d->p); if(r<0){ avcodec_send_packet(d->c,0); continue; } if(d->p->stream_index==d->st&&avcodec_send_packet(d->c,d->p)<0) d->whole=0; av_packet_unref(d->p); continue; } if(r<0){ if(r!=AVERROR_EOF&&++d->skipb<50){ d->whole=0; continue; } d->end=1; if(d->sw){ if(!grow(d,8192)){ u8*q=(u8*)(d->o+2*d->on); int m=swr_convert(d->sw,&q,8192,0,0); for(int i=0;i<2*m;i++) ((int32_t*)q)[i]>>=8; if(m>0) d->on+=m; } } break; } if(check&&d->has) sums(d,d->r); int e=take(d,d->r); av_frame_unref(d->r); if(e<0){ d->end=1; break; } }
