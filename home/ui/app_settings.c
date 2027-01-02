@@ -136,7 +136,8 @@ static void draw(struct page*p){ r_rect(0,0,360,480,th->bg);
       row(S_ABOUT,title(S_ABOUT),0,0,0); break;
     case S_ABOUT:{ char l[40],v[120]; for(int i=0;about_row(i,l,v);i++) row(0,l,0,v,0); break; }
     case S_PLAY: row(632,T("播放模式","Play mode"),0,op_val(&op_mode),0); row(633,T("断点续播","Resume"),0,op_val(&op_break),0); SW_(50,"淡入淡出","Fade in and out"); SW_(34,"跨文件夹播放","Play through folders"); SW_(59,"跨专辑播放","Play through albums"); row(635,T("播放增益","ReplayGain"),0,op_val(&op_rg),0); break; }
-    list_end(p); r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); head(SETTING_X,title(p->a),0); }
+    list_end(p);
+}
 static int event(struct page*p,struct ev*e){ int id=e->id; if(id>=200&&id<205) return w_ev(e); if(e->t!=EV_TAP) return 1;
     if(id==ID_HEAD){ nav_back(); return 1; } if(id>=1000){ dv_tap(id-1000); return 1; }
     if(id>0&&id<=S_PLAY&&id<100){ if(id==S_CLOCK){ int v[5]; memset(&W,0,sizeof W); w_now(v); for(int k=0;k<5;k++) W.p[k]=v[k]; } if(id==S_STOR) stor_ask(); go(id); return 1; }

@@ -38,9 +38,9 @@ static void new_dir(void){ dlg_new(T("新建文件夹","New folder"),0); dlg_edi
 /* ---- one picture ---- */
 static const struct pclass pic_page; static struct{ char f[2][PMAX]; int busy; u32 ino,t; struct image im; } V; static void v_go(const char*f){ char q[PMAX*2+120],*o=q; snprintf(V.f[0],PMAX,"%s",f); o+=sprintf(o,"(rm -f /tmp/view.565; /usr/bin/wallconv -p '"); for(const char*s=f;*s;s++) if(*s=='\'') o+=sprintf(o,"'\\''"); else *o++=*s; strcpy(o,"' /tmp/view.tmp 0 && mv -f /tmp/view.tmp /tmp/view.565 || echo x >/tmp/view.565) >/dev/null 2>&1 &"); k_unlink("/tmp/view.565"); s_cmd(q); V.busy=1; V.t=msnow(); ui_dirty(); }
 static void v_drop(void){ if(V.im.px) S2(4091,V.im.px,360*480*2); V.im.px=0; } static void view(const char*f){ v_drop(); if(nav_open(&pic_page,0,NAV_FADE)) v_go(f); }
-static void v_draw(struct page*p){ r_rect(0,0,360,480,0xff000000); if(V.busy){ struct kst s; if(!k_stat("/tmp/view.565",&s)&&s.size){ V.busy=0; v_drop(); int h=s.size==360*480*2?k_open("/tmp/view.565",0,0):-1; if(h>=0){ void*m=k_map(h,s.size); k_close(h); if(m) V.im=(struct image){m,360,480,360,r_gen(),IM_565}; } k_unlink("/tmp/view.565"); } else ui_after(60); } if(V.im.px) r_image(&V.im,0,0,360,480,0,255,0); if(V.busy) ui_spin(180,240,18,WHITE); else if(!V.im.px) r_ctext(20,320,246,17,0xb0ffffff,T("无法显示这张图片","The picture cannot be shown")); hit(2,0,0,360,480,H_HPAN|H_QUIET); if(!p->b){ r_grad(0,0,360,110,0,0,0xa0000000,0); r_text(20,71,17,WHITE,base(V.f[0]),280); } }
+static void v_draw(struct page*p){ r_rect(0,0,360,480,0xff000000); if(V.busy){ struct kst s; if(!k_stat("/tmp/view.565",&s)&&s.size){ V.busy=0; v_drop(); int h=s.size==360*480*2?k_open("/tmp/view.565",0,0):-1; if(h>=0){ void*m=k_map(h,s.size); k_close(h); if(m) V.im=(struct image){m,360,480,360,r_gen(),IM_565}; } k_unlink("/tmp/view.565"); } else ui_after(60); } if(V.im.px) r_image(&V.im,0,0,360,480,0,255,0); if(V.busy) ui_spin(180,240,18,WHITE); else if(!V.im.px) r_ctext(20,320,246,17,0xb0ffffff,T("无法显示这张图片","The picture cannot be shown")); hit(2,0,0,360,480,H_HPAN|H_QUIET); }
 static void v_step(int d){ struct page*p=nav_top()->below; struct dir*k=p?p->d:0; if(!k||V.busy) return; char q[PMAX]; int c=-1; for(int i=0;i<k->n;i++) if(!strcmp(k->v[i].n,base(V.f[0]))) c=i; if(c<0) return; for(int i=c+d;i>=0&&i<k->n;i+=d) if(k->v[i].k==K_PIC){ full(k,i,q); v_go(q); return; } toast(d>0?T("已经是最后一张","The last picture"):T("已经是第一张","The first picture")); }
-static int v_event(struct page*p,struct ev*e){ if(e->id==2&&e->t==EV_PAN1){ if(e->dx<-40||e->vx<-300) v_step(1); else if(e->dx>40||e->vx>300) v_step(-1); return 1; } if(e->t!=EV_TAP) return 1; if(e->id==ID_HEAD) nav_back(); else if(e->id==2) p->b^=1; return 1; }
+static int v_event(struct page*p,struct ev*e){ if(e->id==2&&e->t==EV_PAN1){ if(e->dx<-40||e->vx<-300) v_step(1); else if(e->dx>40||e->vx>300) v_step(-1); return 1; } return 1; }
 static void v_close(struct page*p){ v_drop(); k_unlink("/tmp/view.565"); }
 static const struct pclass pic_page={"picture",PF_ROOT|PF_PIC|PF_FULL,0,v_close,v_draw,v_event,0};
 /* ---- opening ---- */
@@ -52,9 +52,22 @@ static void draw(struct page*p){ struct dir*d=p->d; r_rect(0,0,360,480,th->bg); 
     int show_mini=!bar&&N.has&&!N.bt;
     int bottom=show_mini?MINI_Y:NAV_Y;
     if(root){ list_begin(p,bottom); ls.dividers=1; place(1,IC_CARD,0xff2f7df0,T("SD 卡","SD card"),SD,sd_there()); place(2,IC_DISK,0xff9a6bff,T("内部存储","Internal storage"),INT,1); list_end(p); }
-    else { if(!J.busy&&d->gen!=gen&&live) load(d); struct scroll*s=&p->s; int y1=bar?352:bottom,hd=0; scroll_begin(s,TOP,y1); int at=MAX((int)s->y,0),n=d->n; if(n){ int f=MAX((at-hd)/ROW_H,0),budget=s->v>900||s->v<-900?0:3; r_push(0,hd+f*ROW_H,255); int top=f?-40:0,h=MIN((n-f)*ROW_H,560)-top; r_rrect(12,top,336,h,18,ALLC,th->card); for(int i=f;i<n&&(i-f)*ROW_H<at-hd-f*ROW_H+400;i++){ struct it*t=d->v+i; int y=(i-f)*ROW_H,id=I_ROW+i; if(i) r_rect(72,y,260,1,th->line); if(t->sel) r_rrect(15,y+2,330,ROW_H-4,15,ALLC,A(th->accent,0x30)); ui_press(id,15,y+2,330,ROW_H-4,15); hit(id,12,y,336,ROW_H,H_LONG); static const u8 ic[6]={IC_FOLDER,IC_NOTE,IC_PIC,IC_FONT,IC_CHIP,IC_FILE}; static const u32 c[6]={0xff3e91ff,0xffff5c7a,0xff34b98a,0xfff6a01f,0xff9a6bff,0xff7d8794}; ui_tile(ic[t->k],24,y+9,36,c[t->k]);
+    else { if(!J.busy&&d->gen!=gen&&live) load(d); struct scroll*s=&p->s; int y1=bar?352:bottom,hd=wr&&!d->mode?ROW_H:0;
+        scroll_begin(s,d->mode?TOP:STATUS_H,y1);
+        if(hd && scroll_sees(0,hd)){
+            hit(I_NEW,12,0,336,hd,0);
+            r_icon(IC_PLUS,30,15,24,th->accent);
+            r_text(72,34,17,hot(I_NEW)?th->accent:th->text,T("新建文件夹","New folder"),260);
+            r_rect(72,hd-1,260,1,th->line);
+        }
+        int at=MAX((int)s->y,0),n=d->n; if(n){ int f=MAX((at-hd)/ROW_H,0),budget=s->v>900||s->v<-900?0:3; r_push(0,hd+f*ROW_H,255); int top=f?-40:0,h=MIN((n-f)*ROW_H,560)-top; r_rrect(12,top,336,h,18,ALLC,th->card); for(int i=f;i<n&&(i-f)*ROW_H<at-hd-f*ROW_H+400;i++){ struct it*t=d->v+i; int y=(i-f)*ROW_H,id=I_ROW+i; if(i) r_rect(72,y,260,1,th->line); if(t->sel) r_rrect(15,y+2,330,ROW_H-4,15,ALLC,A(th->accent,0x30)); ui_press(id,15,y+2,330,ROW_H-4,15); hit(id,12,y,336,ROW_H,H_LONG); static const u8 ic[6]={IC_FOLDER,IC_NOTE,IC_PIC,IC_FONT,IC_CHIP,IC_FILE}; static const u32 c[6]={0xff3e91ff,0xffff5c7a,0xff34b98a,0xfff6a01f,0xff9a6bff,0xff7d8794}; ui_tile(ic[t->k],24,y+9,36,c[t->k]);
                 if(!t->st){ if(budget>0){ budget--; struct kst z; full(d,i,q); t->st=1; if(!k_stat(q,&z)){ t->z=z.size; t->t=z.mt; } } else ui_dirty(); } int x1=d->mode?296:t->k==K_DIR?310:330; r_text(72,y+24,17,th->text,t->n,x1-72); if(t->st){ time_t w=t->t; struct tm m; localtime_r(&w,&m); char a[32]; if(t->k==K_DIR) snprintf(b,80,"%d-%02d-%02d",m.tm_year+1900,m.tm_mon+1,m.tm_mday); else { fsize(a,t->z); snprintf(b,80,"%s · %d-%02d-%02d",a,m.tm_year+1900,m.tm_mon+1,m.tm_mday); } r_text(72,y+44,13,th->dim,b,x1-72); } if(d->mode) ui_check(310,y+16,t->sel); else if(t->k==K_DIR) r_icon(IC_CHEV,317,y+17,20,th->faint); } r_pop(); } scroll_end(s,hd+n*ROW_H+14); if(!n) ui_empty(d->err<0?f_err(d->err):T("空文件夹","Empty folder")); }
-    r_rect(0,0,360,TOP,th->bg); if(p->s.y>0) r_rect(0,TOP-1,360,1,th->line); if(d->mode){ snprintf(b,80,T("已选 %d 项","%d selected"),d->sel); head(MEDIA_X,b,0); head_act(I_ALL,d->sel<d->n?IC_CHECK:IC_CLOSE); } else { if(root) head(MEDIA_X,where(d->path),0); else { snprintf(b,80,T("%d 项","%d items"),d->n); head(MEDIA_X,where(d->path),b); if(wr) head_act(I_NEW,IC_PLUS); } }
+    if(d->mode){
+        snprintf(b,80,T("已选 %d 项","%d selected"),d->sel);
+        r_text(MEDIA_X,HEAD_MID+7,18,th->text,b,260);
+        r_icon(d->sel<d->n?IC_CHECK:IC_CLOSE,307,HEAD_MID-12,24,hot(I_ALL)?th->accent:th->text);
+        hit(I_ALL,286,STATUS_H,74,ROW_H,0);
+    }
     if(bar){ r_rect(0,404,360,76,th->bg); if(d->mode){ static const int id[4]={I_COPY,I_MOVE,I_DEL,I_MORE}; const char*s[4]={T("复制","Copy"),T("移动","Move"),T("删除","Delete"),T("更多","More")}; u8 on[4]={d->sel>0,d->sel>0&&wr,d->sel>0&&wr,d->sel>0}; ui_bar(4,id,s,on); } else { static const int id[2]={I_DROP,I_PASTE}; snprintf(b,80,clip.move?T("移动到这里 (%d)","Move here (%d)"):T("粘贴 (%d)","Paste (%d)"),clip.n); const char*s[2]={T("取消","Clear"),b}; u8 on[2]={1,wr}; ui_bar(2,id,s,on); } }
     if(show_mini) player_mini();
 }

@@ -77,6 +77,23 @@ int main(void){
     scan_pass(600);
     assert(starts==3);
 
+    /* A completed scan is published once, after the current gesture.
+     * Detaching the card cancels any unpublished results. */
+    running=0;
+    scan_pass(700);
+    int generation=scan_gen;
+    touching=sc_pending=1;
+    scan_pass(800);
+    assert(sc_pending && scan_gen==generation);
+    touching=0;
+    scan_pass(900);
+    scan_pass(1000);
+    assert(!sc_pending && scan_gen==generation+1);
+    sc_pending=1;
+    scan_stop();
+    scan_pass(1100);
+    assert(!sc_pending && scan_gen==generation+1);
+
     struct page *root=nav_open(&home_page,0,NAV_NONE);
     for(hp=-1;hp<=0;hp++){
         radio_open();

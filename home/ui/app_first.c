@@ -29,7 +29,6 @@ static void guide_bar(int step){
 static void draw(struct page *p){
     r_rect(0,0,SW,SH,th->bg);
     if(p->a==G_HI){
-        head(SETTING_X,T("欢迎使用 AP80","Welcome to AP80"),0);
         scr_draw_logo();
     }else{
         list_begin(p,NAV_Y);
@@ -45,7 +44,6 @@ static void draw(struct page *p){
             }
         }
         list_end(p);
-        head(SETTING_X,p->a==G_LANG?"选择语言 / Language":T("底栏操作","Navigation"),0);
     }
     guide_bar(p->a);
 }

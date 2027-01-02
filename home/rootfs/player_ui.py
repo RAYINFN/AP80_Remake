@@ -1,5 +1,6 @@
 """Exercise the 360x480 UI on the disposable Malta VM with a silent WAV."""
 import io
+import struct
 import time
 import wave
 
@@ -40,25 +41,26 @@ def exercise(request, run, vm, work):
         return im
 
     welcome = shot("welcome", 0)
+    assert not welcome.crop((0, 26, 360, 100)).getbbox()
     assert welcome.crop((141, 182, 219, 298)).getbbox()
     tap(180, 454)
     language = shot("language", 0)
-    assert language.getpixel((180, 134)) == (85, 85, 85)
+    assert language.getpixel((180, 80)) == (85, 85, 85)
     tap(45, 454)
     assert shot("back-to-welcome", 0).crop((0, 26, 360, 480)) == welcome.crop((0, 26, 360, 480))
     tap(180, 454)
-    tap(120, 161)
+    tap(120, 107)
     english = shot("navigation-en", 0)
     tap(45, 454)
     selected = shot("language-en", 0)
     for im, active in ((language, 0), (selected, 1)):
         for i in range(2):
-            pixels = im.crop((28, 81+i*54, 180, 134+i*54)).getdata()
+            pixels = im.crop((28, 27+i*54, 180, 80+i*54)).getdata()
             assert any(r > 170 and r > b+35 for r, g, b in pixels) == (active == i)
-    tap(120, 107)
+    tap(120, 53)
     guide = shot("navigation", 0)
     assert guide.crop((28, 26, 250, 80)) != english.crop((28, 26, 250, 80))
-    for y in (134, 188, 242):
+    for y in (80, 134, 188):
         assert guide.getpixel((180, y)) == (85, 85, 85)
     tap(180, 454)
     grid = shot("library")
@@ -101,9 +103,19 @@ def exercise(request, run, vm, work):
     run("echo '[00:00.00]AP80 display test' >/mnt/sd_0/Test.lrc")
     # The VM exposes a disposable FAT volume. A second mount with identical
     # files must still run the scanner even if it can reuse all metadata.
+    # Hold a finger on the empty list through a real index replacement.
+    tap(95, 121)
+    empty = shot("scan-empty")
+    request("d 110 111")
     for insertion in range(2):
         # sdctl remounts the card automatically when the block device exists.
-        assert run("echo pending >/tmp/scan.st; umount /mnt/sd_0 && echo offline") == "offline"
+        # Cover extraction can still hold an SD file briefly after a refresh.
+        for _ in range(10):
+            if run("echo pending >/tmp/scan.st; umount /mnt/sd_0 && echo offline") == "offline":
+                break
+            time.sleep(.2)
+        else:
+            raise AssertionError(run("ls -l /proc/[0-9]*/fd/* /proc/[0-9]*/cwd | grep sd_0; ps"))
         for _ in range(50):
             status = run("cat /tmp/scan.st 2>/dev/null")
             if status.startswith("done "):
@@ -112,9 +124,28 @@ def exercise(request, run, vm, work):
         print("Card mount", insertion+1, status, flush=True)
         assert status.startswith("done 2 "), status
         time.sleep(.5)
+        if insertion == 0:
+            held = shot("scan-held")
+            assert held.crop((0, 26, 360, 385)) == empty.crop((0, 26, 360, 385))
+            request("u")
+            time.sleep(.7)
+            indexed = shot("scan-indexed")
+            assert indexed.crop((0, 26, 360, 385)) != empty.crop((0, 26, 360, 385))
+            tap(45, 454)
+            # Lose a release in the evdev stream. A partial frame must not
+            # open the tapped item. The next independent tap must work.
+            request("d 95 121")
+            events = b"".join(struct.pack("<IIHHi", 0, 0, *v) for v in
+                              ((0, 3, 0), (3, 53, 230), (1, 330, 0), (0, 0, 0)))
+            raw = "".join("\\%03o" % v for v in events)
+            run("printf '" + raw + "' >/tmp/ev0")
+            time.sleep(.4)
+            assert shot("scan-cancelled").crop((0, 26, 360, 385)) == grid.crop((0, 26, 360, 385))
 
     tap(245, 121)
-    assert not shot("albums").crop(strip).getbbox()
+    albums = shot("albums")
+    assert not albums.crop(strip).getbbox()
+    assert albums.crop((0, 26, 360, 385)) != grid.crop((0, 26, 360, 385))
     tap(45, 454)
     tap(95, 121)
     all_songs = shot("all")
@@ -213,50 +244,44 @@ def exercise(request, run, vm, work):
     tap(180, 390)
     settings = shot("settings", 4)
     for i in range(1, 5):
-        assert settings.getpixel((180, 80+54*i)) == (85, 85, 85)
-    tap(140, 116)
+        assert settings.getpixel((180, 26+54*i)) == (85, 85, 85)
+    tap(140, 53)
     audio = shot("audio", 4)
     area = (0, 32, 350, 420)  # exclude the fading scrollbar
     assert audio.crop(area) != settings.crop(area)
-    tap(40, 64)
+    tap(40, 12)
     assert shot("audio-tap", 4).crop(area) == audio.crop(area)
-    tap(180, 215)
+    tap(180, 161)
     high = shot("gain-high", 4)
-    assert high.crop((265, 192, 340, 238)) != audio.crop((265, 192, 340, 238))
-    tap(180, 215)
+    assert high.crop((265, 138, 340, 184)) != audio.crop((265, 138, 340, 184))
+    tap(180, 161)
     tap(45, 452)
     assert shot("returned", 4).crop(area) == settings.crop(area)
-    tap(120, 215)
+    tap(120, 161)
     display = shot("display", 4)
-    assert not display.crop((28, 190, 332, 400)).getbbox()
+    assert not display.crop((28, 135, 332, 400)).getbbox()
     tap(45, 454)
-    tap(120, 274)
+    tap(120, 215)
     shot("power", 4)
-    tap(120, 107)
+    tap(120, 53)
     shot("shutdown-menu", None)
     tap(8, 220)
     tap(45, 454)
-    tap(120, 330)
-    system = shot("system", 4)
-    for y in (360, 330, 300, 270, 240):
-        request(f"d 180 {y}")
-        time.sleep(.08)
-    request("u")
-    time.sleep(1)
-    scrolled = shot("system-scrolled", 4)
-    assert system.crop(area) != scrolled.crop(area)
-    tap(140, 378)
-    assert shot("about", 4).crop(area) != scrolled.crop(area)
-    tap(45, 454)
-    tap(45, 454)
-    tap(120, 330)
     tap(120, 269)
+    system = shot("system", 4)
+    # Seven standard rows now fit between the status and navigation bars.
+    tap(140, 377)
+    assert shot("about", 4).crop(area) != system.crop(area)
+    tap(45, 454)
+    tap(45, 454)
+    tap(120, 269)
+    tap(120, 215)
     storage = shot("storage", 4)
-    assert any(r > 190 and r > b+35 for r,g,b in storage.crop((28, 110, 332, 300)).getdata())
+    assert any(r > 190 and r > b+35 for r,g,b in storage.crop((28, 65, 332, 130)).getdata())
     tap(225, 454)
     tap(88, 342)
     files = shot("files")
-    assert files.getpixel((180, 134)) == (85, 85, 85)
+    assert files.getpixel((180, 80)) == (85, 85, 85)
     assert not files.crop((10, 290, 350, 370)).getbbox()
     tap(45, 452)
     before = shot("radio-disabled")

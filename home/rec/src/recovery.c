@@ -118,13 +118,11 @@ static void draw(void){
     case P_ASK: d_ask(); break;
     case P_MSG: d_msg(); break;
     case P_CARD:
-        if(sd_prompt){
-            box(0,0,W,H,C_BG);
-            mid(&i_sd,W/2,H/2,C_GOLD);
-            break;
-        }
-        /* Keep the same picture while the kernel enumerates the card. */
-        /* fall through */
+        /* Keep the boot image still during enumeration. A missing card
+         * gets a static hint without replacing the logo or stopping polling. */
+        boot_logo(&cv[0][0],0);
+        if(sd_prompt) mid(&e_card,W/2,BARY,C_TXT);
+        break;
     case P_WORK:
         boot_logo(&cv[0][0],0);
         d_bar();
@@ -132,7 +130,20 @@ static void draw(void){
     }
 }
 static u32 fa_t; static int fading;
-static void go(int p){ int first=page<0; memcpy(old,cv,sizeof cv); page=p; press=-1; if(p==P_ASK) btn=0; if(p==P_MSG) btn=!logo_action(job); if(p==P_CARD || p==P_WORK) filled=sd_prompt=0; pt=ms(); draw(); if(first) memset(old,0,sizeof old); fa_t=ms(); fading=1; }
+static void go(int p){
+    int instant=p==P_CARD || (page==P_CARD && p==P_WORK);
+    if(!instant) memcpy(old,cv,sizeof cv);
+    page=p;
+    press=-1;
+    if(p==P_ASK) btn=0;
+    if(p==P_MSG) btn=!logo_action(job);
+    if(p==P_CARD || p==P_WORK) filled=sd_prompt=0;
+    pt=ms();
+    draw();
+    fading=!instant;
+    if(instant) show(0,0,W,H);
+    else fa_t=ms();
+}
 /* ---- the work goes on beside the picture ---- */
 /* Only a confirmed, single-use maintenance request can reach this worker.
  * Never send the logo through the generic whole-partition writer. */
@@ -243,7 +254,7 @@ static int ui(void){
             int r=sd_poll();
             if(r>0){ start(job); continue; }
             if(r<0 && t-pt>4000){ msg=E_CARD; go(P_MSG); continue; }
-            if(!r && !sd_prompt && t-pt>1500){
+            if(!r && !sd_prompt && t-pt>4000){
                 sd_prompt=1;
                 draw();
                 show(0,0,W,H);

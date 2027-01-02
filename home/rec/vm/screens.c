@@ -69,8 +69,15 @@ int main(void){
     go(P_MSG);
     snapshot("error.bgrx");
     go(P_CARD);
-    go(P_WORK);
+    assert(!fading);
+    boot_logo(&old[0][0],0);
     assert(!memcmp(old,cv,sizeof cv));
+    sd_prompt=1;
+    draw();
+    assert(!memcmp(old,cv,300*sizeof cv[0]));
+    assert(memcmp(old,cv,sizeof cv));
+    go(P_WORK);
+    assert(!fading && !sd_prompt);
     assert(cv[BARY][BARX]==0x303030);
     filled=BARW*3/5;
     d_bar();

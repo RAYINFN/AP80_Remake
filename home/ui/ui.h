@@ -27,6 +27,7 @@ enum{ H_DRAG=1,H_LONG=2,H_QUIET=4,H_VPAN=8,H_HPAN=16,H_PANONLY=256 };      /* sl
 void hit(int id,int x,int y,int w,int h,int flags); void hit_owner(evfn*f,void*u);
 int  hot(int id);                                 /* is it being pressed (for the present owner) */
 extern int touching;
+void ui_cancel_touch(void);
 /* ---- scrolling ---- */
 struct scroll{ float y,v; int max,y0,y1; u32 t; int on; };
 void scroll_begin(struct scroll*s,int y0,int y1); void scroll_end(struct scroll*s,int height); int scroll_to(struct scroll*s,float y); int scroll_sees(int y,int h);
@@ -41,11 +42,11 @@ struct page*nav_has(const struct pclass*c);      /* only among the pages of the 
 enum{ SETTING_X=28, MEDIA_X=24 };
 enum{ STATUS_H=26, ROW_H=54, TOP=STATUS_H+ROW_H, HEAD_MID=STATUS_H+ROW_H/2 };
 #define ID_HEAD 0x7f00                            /* round button; head choices: +1... */
-void head(int x,const char*title,const char*sub); int head_bar(int n,const char*const*s,int on,int menu);
-void head_act(int id,int icon);                   /* round sign at the right end of the title */
+int head_bar(int n,const char*const*s,int on,int menu);
 /* list of rows in cards */
 struct list{ int y,y0,card,n,first,dividers; }; extern struct list ls;
 enum{ R_SW=2,R_ON=4,R_CHECK=8,R_OFF=16,R_TALL=32,R_RED=64,R_PLAIN=128 };
+void list_begin_at(struct page*p,int y0,int y1);
 void list_begin(struct page*p,int y1); void list_end(struct page*p); void list_gap(int h); void list_head(const char*s); void list_card(void),list_card_end(void);
 int  row(int id,const char*title,const char*sub,const char*val,int flags);     /* gives the y of the row, -1 when out of sight */
 int  row_box(int id,int h,int flags);             /* an empty row of height h */

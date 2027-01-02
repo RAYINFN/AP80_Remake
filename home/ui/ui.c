@@ -124,7 +124,13 @@ void ui_touch(int k,int x,int y,i64 t){ ui_now=msnow();
     if(m==M_SCROLL){ tc.s->on=0; tc.s->v=CLAMP(-tc.vy,-4200,4200); } else if(m==M_PAN) tell(&tc.z,EV_PAN1); else if(m==M_DRAG) tell(&tc.z,EV_UP);
     else if(!m&&!tc.moved&&!tc.longd){ struct zone z=tc.z; if(!(z.flags&H_STOP)&&x>=z.x0-14&&x<z.x1+14&&y>=z.y0-14&&y<z.y1+14){ tc.fl=z; tc.ft=ui_now|1; ui_after(110); tell(&z,EV_TAP); } else if(z.flags&H_STOP) tell(&z,EV_TAP); } }
 /* the screen goes off: whatever the finger was doing is over, and nothing half done is there when it comes on again */
-void ui_off(void){ clock60.active=0; entered=0; memset(&tc,0,sizeof tc); touching=0; shell_off(); }
+void ui_cancel_touch(void){
+    if(tc.mode==M_SCROLL && tc.s) tc.s->on=0;
+    memset(&tc,0,sizeof tc);
+    touching=0;
+    ui_dirty();
+}
+void ui_off(void){ clock60.active=0; entered=0; ui_cancel_touch(); shell_off(); }
 /* ---- scrolling ---- */
 static void scroll_step(struct scroll*s,float dt){
     float y=s->y+s->v*dt;
@@ -146,11 +152,6 @@ int scroll_to(struct scroll*s,float y){ if(y>s->max) y=s->max; if(y<0) y=0; floa
 int scroll_sees(int y,int h){ int b[4]; r_bounds(b); y+=r_y(); return y<b[3]&&y+h>b[1]; }
 /* ---- controls ---- */
 void ui_press(int id,int x,int y,int w,int h,int r){ if(hot(id)) r_rrect(x,y,w,h,r,ALLC,th->press); }
-void head(int x,const char*t,const char*sub){
-    r_btext(x,sub?HEAD_MID:HEAD_MID+7,sub?18:20,th->text,t,264);
-    if(sub) r_text(x,HEAD_MID+18,13,th->dim,sub,264);
-}
-void head_act(int id,int ic){ if(hot(id)) r_rrect(296,HEAD_MID-23,46,46,23,ALLC,th->btn2); r_icon(ic,307,HEAD_MID-12,24,th->text); hit(id,286,STATUS_H,74,ROW_H,0); }
 int head_bar(int n,const char*const*s,int on,int menu){
 
     int w=336/n;
@@ -167,7 +168,8 @@ int head_bar(int n,const char*const*s,int on,int menu){
     return w;
 }
 struct list ls;
-void list_begin(struct page*p,int y1){ scroll_begin(&p->s,TOP,y1); memset(&ls,0,sizeof ls); ls.card=-1; }
+void list_begin(struct page*p,int y1){ list_begin_at(p,STATUS_H,y1); }
+void list_begin_at(struct page*p,int y0,int y1){ scroll_begin(&p->s,y0,y1); memset(&ls,0,sizeof ls); ls.card=-1; }
 void list_end(struct page*p){ list_card_end(); scroll_end(&p->s,ls.y+24); }
 void list_card(void){ list_card_end(); ls.y0=ls.y; ls.n=0; ls.card=-1; ls.first=1; }
 void list_card_end(void){ if(ls.first==1){ r_height(ls.card,ls.y-ls.y0); ls.first=0; ls.card=-1; if(!ls.dividers) ls.y+=12; } }

@@ -23,7 +23,6 @@ I={ 'i_off':(S('<path d="M12 3.5v8"/><path d="M7.2 6.6a7.6 7.6 0 1 0 9.6 0"/>'),
  'i_boot':(ARROW,28,28),
  'i_up':(S('<path d="M12 4v10.5"/><path d="M7.6 10.4 12 14.8l4.4-4.4"/><path d="M5 19.5h14"/>'),28,28),
  'i_reset':(S('<path d="M5 7.2h14"/><path d="M9.3 7V4.8h5.4V7"/><path d="M6.8 7.4l.9 12.1h8.6l.9-12.1"/><path d="M10.4 11v5M13.6 11v5"/>'),28,28),
- 'i_sd':('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 120" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M34 6h46a10 10 0 0 1 10 10v88a10 10 0 0 1-10 10H16a10 10 0 0 1-10-10V34z"/><path d="M36 22v16M50 22v16M64 22v16M78 22v16"/></svg>',96,120),
  'i_warn':(S('<circle cx="12" cy="12" r="9"/><path d="M12 7.4v5.6"/><path d="M12 16.4v.1"/>',1.7),72,72) }
 out=['/* made by assets.py */','struct img{ short w,h; const unsigned char*a; };']; tot=0
 def emit(n,im):

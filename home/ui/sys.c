@@ -158,12 +158,12 @@ static void mm_plug(void){ mm_put("/proc/sys/vm/drop_caches",1); }
 /* Each successful local mount requests one scan. Keep the request pending
  * until any cancelled scanner exits and the card belongs to us again. */
 int scan_gen;
-static int sc_pid,sc_want,sc_cancelled;
+static int sc_pid,sc_want,sc_cancelled,sc_pending;
 static u32 sc_retry;
 void scan_request(void){ sc_want=1; sc_retry=0; }
 int scan_run(void){ return sc_pid>0; }
 static void scan_stop(void){
-    sc_want=0;
+    sc_want=sc_pending=0;
     if(sc_pid){
         sc_cancelled=1;
         if(run_alive(sc_pid)) S2(4037,sc_pid,15);
@@ -175,9 +175,16 @@ static void scan_pass(u32 n){
         char status[60];
         sc_pid=0;
         if(!sc_cancelled&&slurp("/tmp/scan.st",status,sizeof status)>0&&!strncmp(status,"done",4)){
-            lib_load();
-            scan_gen++;
+            sc_pending=1;
         }
+        ui_dirty();
+    }
+    /* Don't replace the mmap and reindex rows under an active finger.
+     * Keep polling the completed scan even after its child has exited. */
+    if(sc_pending && tc_idle() && !touching){
+        sc_pending=0;
+        lib_load();
+        scan_gen++;
         ui_dirty();
     }
     if(seen!=sd_gen){

@@ -23,3 +23,7 @@ done
 mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=apd,--wrap=pw_go \
     "$here/device.c" "$@" -lpthread -lm -o "$work/test"
 qemu-mipsel "$work/test"
+
+mmcc -static -Os -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    "$here/touch.c" -o "$work/test"
+qemu-mipsel "$work/test"
