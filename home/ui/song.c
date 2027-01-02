@@ -34,8 +34,16 @@ static char*L_file(const char*p,int*n){ struct kst s; if(k_stat(p,&s)<0||s.size<
 /* [mm:ss.xx] at *c: its time and the rest of the line, or -1 */
 static int L_tag(char**c){ char*z=*c; while(*z==' ') z++; if(*z++!='['||*z<'0'||*z>'9') return -1; int m=0,s=0,f=0,d=0; while(*z>='0'&&*z<='9') m=m*10+*z++-'0'; if(*z++!=':') return -1; while(*z>='0'&&*z<='9') s=s*10+*z++-'0'; if(*z=='.'||*z==':'){ z++; while(*z>='0'&&*z<='9'){ if(d<3){ f=f*10+*z-'0'; d++; } z++; } } while(d++<3) f*=10; if(*z!=']') return -1; *c=z+1; return (m*60+s)*1000+f; }
 static int L_cmp(const void*a,const void*b){ const struct ln*x=a,*y=b; return x->t!=y->t?(x->t<y->t?-1:1):x<y?-1:x>y; }
-static void L_load(const char*path){ L_free(); L.ok=1; L.timed=0; L.cur=-1; L.s.y=0; L.s.v=0; char p[1110]; int n=0; snprintf(p,1100,"%s",path); char*d=strrchr(p,'.'); if(!d||strchr(d,'/')) d=p+strlen(p); char*b=0; static const char*const x[3]={".lrc",".LRC",".Lrc"}; for(int i=0;i<3&&!b;i++){ strcpy(d,x[i]); b=L_file(p,&n); }
-    if(!b&&AP.lrc&&AP.st&&!strcmp(AP.path,path)){ snprintf(p,60,"/tmp/apd.lrc.%d",AP.lrc&3); b=L_file(p,&n); }      /* words inside the music file */
+static int embedded_ready(void){ return AP.lrc&&AP.st&&!strcmp(AP.path,N.path); }
+static void L_load(const char*path){
+    L_free();
+    L=(struct words){.ok=1,.cur=-1};
+    char p[1110]; int n=0; snprintf(p,1100,"%s",path); char*d=strrchr(p,'.'); if(!d||strchr(d,'/')) d=p+strlen(p); char*b=0; static const char*const x[3]={".lrc",".LRC",".Lrc"}; for(int i=0;i<3&&!b;i++){ strcpy(d,x[i]); b=L_file(p,&n); }
+    if(!b){
+        if(!embedded_ready()){ L.waiting=1; return; }
+        snprintf(p,60,"/tmp/apd.lrc.%d",AP.lrc&3);
+        b=L_file(p,&n);
+    }
     if(!b||!(b=to_u8(b,n))) return; for(char*q=b;*q;q++) if(*q=='\r') *q='\n'; L.b=b; int cap=2,off=0; for(char*s=b;*s;s++) cap+=*s=='\n'||*s=='['; if(cap>4000) cap=4000; if(!(L.l=malloc(cap*sizeof(struct ln)))){ L_free(); return; }
     char*s=b; if((u8)s[0]==0xef&&(u8)s[1]==0xbb) s+=3; while(*s&&L.n<cap){ char*e=s; while(*e&&*e!='\n') e++; int more=*e; *e=0; if(e>s&&e[-1]=='\r') e[-1]=0; char*c=s; int ts[24],nt=0,t; while(nt<24&&(t=L_tag(&c))>=0) ts[nt++]=t; while(*c==' '||*c=='\t') c++;
         if(nt){ L.timed=1; for(int i=0;i<nt&&L.n<cap;i++){ L.l[L.n].t=ts[i]; L.l[L.n++].s=c; } } else if(!strncmp(c,"[offset:",8)) off=atoi(c+8); else if(*c!='['||!strchr(c,':')){ L.l[L.n].t=-1; L.l[L.n++].s=c; } if(!more) break; s=e+1; }
@@ -91,7 +99,10 @@ static u32 seekt; void song_seek(int ms){ if(N.bt||N.dur<=0) return; ms=CLAMP(ms
 static void own_poll(int fresh){ static int gen,ended=-1,bad,ser; u32 n=msnow(); if(gen!=lib_gen){ gen=lib_gen; if(N.has){ N.r=lib_find(N.path,N.a); names(); } } if(!apd_up()) return; if(mine){ if((int)(n-mine)>1500||(AP.n&&!strcmp(AP.path,N.path))) mine=0; else return; }
     int has=AP.n>0; if(has!=N.has){ N.has=has; if(!has){ N.play=0; *N.path=0; *N.t=*N.a_=*N.al=*N.fmt=0; N.pos=N.dur=N.fav=0; newpic(0); } N.ver++; ui_dirty(); } if(ended<0) ended=AP.ended; if(AP.ended!=ended){ ended=AP.ended; song_over(); } if(AP.bad!=bad){ if(AP.bad>bad&&!AP.st) toast(T("无法播放","Cannot be played")); bad=AP.bad; } if(!has) return; N.idx=AP.idx; N.cnt=AP.n;
     if(fresh&&(AP.ser!=ser||strcmp(AP.path,N.path))){ ser=AP.ser; struct sref s; struct list_*q=queue(); if(list_song(q,AP.idx,&s)&&!strcmp(s.path,AP.path)) take(&s); else { s=(struct sref){-1,AP.path,0,0}; take(&s); } song_keep(0); }
-    if(AP.rate){ N.rate=AP.src_rate; N.bits=AP.bits; N.br=AP.br; if(strcmp(N.fmt,AP.kind)){ strcpy(N.fmt,AP.kind); ui_dirty(); } if(AP.len>0) N.dur=AP.len; if(AP.lrc&&L.ok&&!L.n) { static int tried; if(tried!=AP.ser){ tried=AP.ser; L.ok=0; } } }
+    if(AP.rate){ N.rate=AP.src_rate; N.bits=AP.bits; N.br=AP.br; if(strcmp(N.fmt,AP.kind)){ strcpy(N.fmt,AP.kind); ui_dirty(); } if(AP.len>0) N.dur=AP.len; }
+    /* A visible lyrics page may have been drawn while the decoder opened
+       this track. Redraw as soon as its embedded text becomes available. */
+    if(fresh&&L.ok&&L.waiting&&embedded_ready()){ L.ok=0; ui_dirty(); }
     int pl=AP.st==1; if(pl!=N.play&&!(seekt&&(int)(n-seekt)<300)){ N.play=pl; ui_dirty(); if(!pl) song_keep(1); } int p=AP.pos+(pl&&AP.rate?(int)(n-AP.t):0); if(seekt&&(int)(n-seekt)<400) p=N.pos; else seekt=0; if(p<0) p=0; if(N.dur&&p>N.dur) p=N.dur; if(p/1000!=N.pos/1000) N.tick++; N.pos=p; }
 /* ---- the phone's ---- */
 static struct{ int seq,conn; u32 t,mt,mtn,stamp,pos,sent; u64 ino; } BN;

@@ -268,7 +268,10 @@ static void cover_(float a){
  else r_icon(N.has?IC_NO_ART:IC_NO_MEDIA,132,98,96,WHITE);
  r_pop();
 }
-static void words_(void){ words_load(); if(!L.n){ r_ctext(30,300,(RT+RB)/2+6,18,W_(150),T("暂无歌词","No lyrics")); return; } int c=words_now(); if(c!=L.cur){ L.cur=c; } if(c>=0&&N.play&&c+1<L.n){ int d=L.l[c+1].t-N.pos-250; ui_after(CLAMP(d,30,1000)); } struct scroll*s=&L.s; if(!s->on&&s->v==0&&c>=0&&(int)(ui_now-P.touch)>3000) scroll_to(s,L.l[c].y-64); if(s->on||s->v!=0) P.touch=ui_now;
+static void words_(void){
+    if(!L.ok) P.touch=ui_now-9000;
+    words_load();
+    if(!L.n){ r_ctext(30,300,(RT+RB)/2+6,18,W_(150),T("暂无歌词","No lyrics")); return; } int c=words_now(); if(c!=L.cur){ L.cur=c; } if(c>=0&&N.play&&c+1<L.n){ int d=L.l[c+1].t-N.pos-250; ui_after(CLAMP(d,30,1000)); } struct scroll*s=&L.s; if(!s->on&&s->v==0&&c>=0&&(int)(ui_now-P.touch)>3000) scroll_to(s,L.l[c].y-64); if(s->on||s->v!=0) P.touch=ui_now;
     scroll_begin(s,RT,RB); char b[300]; for(int i=0;i<L.n;i++){ struct ln*l=L.l+i; int y=22+l->y; if(!scroll_sees(y,l->h)) continue; int on=c>=0&&l->t==L.l[c].t; u32 k=on||!L.timed?WHITE:W_(120); const char*q=l->s; int Y=y+22; for(int j=0;j<4&&*q;j++){ const char*r=wrap1(b,300,q,306,20); if(on) r_btext(27,Y,20,k,b,330); else r_text(27,Y,20,k,b,330); if(r==q) break; q=r; Y+=27; } if(L.timed) hit(0x3000+i,12,y,336,l->h,H_QUIET); } scroll_end(s,L.h+60); }
 static void queue_(void){ struct list_*Q=queue(); int n=Q->n; if(!n||!N.has){ r_ctext(30,300,(RT+RB)/2+6,18,W_(150),T("列表为空","Empty")); return; } scroll_begin(&qs,RT,RB); int f=MAX((int)(qs.y-8)/ROW_H,0); r_push(0,8+f*ROW_H,255); for(int i=f;i<n&&i<f+7;i++){ int y=(i-f)*ROW_H,on=i==N.idx,id=ID_ROW+i; if(on) r_rrect(16,y+1,328,ROW_H-2,14,ALLC,W_(38)); else if(hot(id)) r_rrect(16,y+1,328,ROW_H-2,14,ALLC,W_(22)); hit(id,12,y,336,ROW_H,0); struct sref s; if(!list_song(Q,i,&s)) continue; char b[200]; const char*t=sref_t(&s,b,200),*a=sref_a(&s); int Y=*a?24:33; if(on) r_btext(28,y+Y,17,WHITE,t,266); else r_text(28,y+Y,17,WHITE,t,296); if(*a) r_text(28,y+43,13,W_(150),a,266); if(on) bars(312,y+31,WHITE); } r_pop(); scroll_end(&qs,n*ROW_H+16); }
 /* a name that is too long runs to the left and comes in again from the right; its ends fade into the ground */

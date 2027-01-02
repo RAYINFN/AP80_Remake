@@ -96,6 +96,8 @@ def exercise(request, run, vm, work):
     art.save(png, format="PNG")
     pic = b"\0image/png\0\x03\0" + png.getvalue()
     frame = b"APIC" + len(pic).to_bytes(4, "big") + b"\0\0" + pic
+    words = b"\0eng\0[00:00.00]AP80 embedded test"
+    frame += b"USLT" + len(words).to_bytes(4, "big") + b"\0\0" + words
     size = bytes((len(frame) >> i) & 127 for i in (21, 14, 7, 0))
     tag = b"ID3\x03\0\0" + size + frame
     chunk = b"id3 " + len(tag).to_bytes(4, "little") + tag + bytes(len(tag) % 2)
@@ -105,7 +107,6 @@ def exercise(request, run, vm, work):
         header = "".join("\\%03o" % v for v in raw[:36]+extra+raw[36:])
         run("cd /mnt/sd_0 && { printf '" + header +
             "'; dd if=/dev/zero bs=88200 count=45 2>/dev/null; } > " + name + ".wav")
-    run("echo '[00:00.00]AP80 display test' >/mnt/sd_0/Test.lrc")
     # The VM exposes a disposable FAT volume. A second mount with identical
     # files must still run the scanner even if it can reuse all metadata.
     # Hold a finger on the empty list through a real index replacement.
@@ -174,6 +175,46 @@ def exercise(request, run, vm, work):
     lyrics = shot("lyrics", 2)
     assert lyrics.crop(art_area) != playing.crop(art_area)
     assert not lyrics.crop((309, 34, 354, 70)).getbbox()
+    text_area = (12, 35, 345, 251)
+    first_line = (20, 52, 335, 92)
+    assert lyrics.crop(first_line).getbbox()
+    # Hold the output thread between selecting a track and publishing its
+    # decoded segment. The UI must never see the old lyrics on the new path.
+    def delayed_skip(cmd, name):
+        run("apd -s 'card 0'")
+        time.sleep(.4)
+        run("apd -s " + cmd)
+        time.sleep(.6)
+        pending = run("cat /tmp/apd.st").splitlines()
+        run("apd -s 'card 1'")
+        time.sleep(1)
+        result = shot(name, 2)
+        assert int(pending[2].split()[4]) == 0, pending
+        return result
+
+    missing_words = delayed_skip("next", "lyrics-missing")
+    assert not missing_words.crop(first_line).getbbox()
+    assert missing_words.crop((100, 125, 260, 172)).getbbox()
+    previous = delayed_skip("prev", "lyrics-embedded")
+    assert previous.crop(text_area) == lyrics.crop(text_area)
+    run("echo '[00:00.00]Sidecar' >/mnt/sd_0/ZTest.lrc")
+    tap(252, 393)
+    sidecar = shot("lyrics-sidecar", 2)
+    assert sidecar.crop(first_line).getbbox()
+    assert sidecar.crop(first_line) != lyrics.crop(first_line)
+    tap(108, 393)
+    assert shot("lyrics-back", 2).crop(text_area) == lyrics.crop(text_area)
+    # Let the output thread cross the track boundary on its own.
+    run("apd -s 'seek 43.5'")
+    for _ in range(30):
+        time.sleep(.2)
+        if run("sed -n '5p' /tmp/apd.st").endswith("/ZTest.wav"):
+            break
+    else:
+        raise AssertionError(run("cat /tmp/apd.st"))
+    time.sleep(.5)
+    assert shot("lyrics-auto", 2).crop(text_area) == sidecar.crop(text_area)
+    tap(108, 393)
     tap(36, 393)
     assert shot("restored", 2).crop(art_area) == playing.crop(art_area)
     tap(252, 393)
