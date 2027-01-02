@@ -12,10 +12,18 @@ static struct{ char s[260],hint[80]; int n,cur,max,off; u32 t; } ED;
 static struct{ int cn,sh,page,exp,off,top,nt; short tops[64]; u32 t0,rep; int off0,bs; } KB={.cn=-1};
 static int searching;
 const char*ime_query(void){ return ED.s; }
+void ime_reset(void){
+    on_=0;
+    ks=(struct spring){0};
+    pd_close();
+    IM.np=0;
+    IM.py[0]=0;
+    IM.rk[0]=IM.rw[0]=0;
+}
 void ime_search(int on){
- searching=on;
- ime_show(on);
- if(!on){ ks=(struct spring){0}; pd_close(); IM.np=0; }
+    searching=on;
+    if(on) ime_show(1);
+    else ime_reset();
 }
 static void flush(int raw);
 void ime_text(const char*h,const char*t,int c,int max){ memset(&ED,0,sizeof ED); snprintf(ED.hint,80,"%s",h); ED.max=MIN(max,255); snprintf(ED.s,ED.max+1,"%s",t); ED.n=strlen(ED.s); ED.cur=c<0||c>ED.n?ED.n:c; ED.t=msnow(); IM.np=0; IM.py[0]=0; IM.nc=0; }
@@ -52,7 +60,7 @@ static int koff(const char*b){ return (u8)b[0]<0x80?0:strstr("，。、；：！
 static int fill(int i,int draw){ for(int r=0;r<4&&i<IM.nc;r++){ int x=4,y=KY0+r*KRH; while(i<IM.nc){ int w=MIN(cw(i),300); if(x+w>306&&x>4) break; if(draw){ char b[64]; cstr(i,b); ui_press(K_CAND+i,x+2,y+2,w-4,KRH-6,10); r_ctext(x,w,y+29,20,i?th->text:th->accent,b); hit(K_CAND+i,x,y,w,KRH,0); } x+=w; i++; if(x>=300) break; } } return i; }
 void ime_show(int on){ if(on&&!on_){ pd_open(); int cn=KB.cn; memset(&KB,0,sizeof KB); KB.cn=cn<0?zh:cn; } on_=on; ks.to=on; ui_dirty(); }
 int ime_height(void){ return on_||ks.v>.01f?KH:0; }
-void ime_draw(float v){ int mv=spring(&ks,on_?17:22); if(!on_&&!mv){ if(PD.m||UD) pd_close(); IM.np=0; return; } if(!on_&&ks.v<.01f) return; int Y=(searching?NAV_Y:480)-(int)(KH*CLAMP(ks.v,0,1)+.5f); hit_owner(event,0); r_push(0,Y,255); r_rrect(0,0,360,KH+30,22,ALLC,th->bg); hit(-1,0,0,360,KH,0);
+void ime_draw(float v){ int mv=spring(&ks,on_?17:22); if(!on_&&!mv){ if(PD.m||UD) pd_close(); IM.np=0; return; } if(!on_&&ks.v<.01f) return; int Y=(searching?NAV_Y:480)-(int)(KH*CLAMP(ks.v,0,1)+.5f); hit_owner(event,0); r_push(0,Y,(int)(255*v)); r_rrect(0,0,360,KH+30,22,ALLC,th->bg); hit(-1,0,0,360,KH,0);
     if(KB.bs){ if(!hot(K_BS)) KB.bs=0; else { if((int)(ui_now-KB.rep)>=0){ KB.rep=ui_now+65; back(); } ui_after(20); } }
     if(IM.nc){ if(KB.exp) r_text(14,28,17,th->dim,IM.py,290); else { hit(K_STRIP,0,0,316,KY0-2,H_HPAN|H_QUIET); r_clip(4,0,312,KY0,0); int X=4-KB.off; for(int i=0;i<IM.nc&&i<40&&X<316;i++){ int w=cw(i); if(X+w>0){ char b[64]; cstr(i,b); ui_press(K_CAND+i,X+2,4,w-4,34,10); r_ctext(X,w,29,20,i?th->text:th->accent,b); hit(K_CAND+i,X,0,w,KY0-2,H_HPAN); } X+=w; } r_pop(); } ui_press(K_MORE,320,4,34,34,10); r_icon(KB.exp?IC_UP:IC_DOWN,326,10,22,th->dim); hit(K_MORE,316,0,44,KY0-2,0); }
     int x,y; char b[8]; if(KB.exp){ int e=fill(KB.top,1); static const short k[4]={K_UP,K_DOWN,K_BS,K_OK}; for(int r=0;r<4;r++){ y=KY0+r*KRH; key(k[r],310,y,50,r==3?2:1); if(r<2) r_icon(r?IC_DOWN:IC_UP,324,y+10,22,(r?e<IM.nc:KB.top>0)?th->text:th->faint); else if(r==2) r_icon(IC_BACKSP,323,y+9,24,th->text); else r_ctext(310,50,y+27,15,WHITE,T("完成","Done")); } r_pop(); return; }
